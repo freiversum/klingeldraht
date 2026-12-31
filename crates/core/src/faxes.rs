@@ -213,6 +213,7 @@ mod tests {
             id,
             kind,
             medium: Medium::Fax,
+            port: 0,
             number: Some("03023125014".into()),
             name: None,
             line: None,

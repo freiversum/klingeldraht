@@ -77,7 +77,7 @@ def node(name, *roles):
 
 
 def press(name):
-    node(name, "button", "push button", "radio button").get_action_iface().do_action(0)
+    node(name, "button", "push button", "radio button", "toggle button", "page tab").get_action_iface().do_action(0)
 
 
 def press_in_dialog(name):
@@ -184,10 +184,12 @@ def faxes():
 
     # Print into the app, as CUPS does.
     preferences()
+    press("Fax")
+    time.sleep(0.5)
     shot("38-preferences")
     press("Einrichten …")
     see("Drucker ist eingerichtet")
-    close("Benachrichtigungen")
+    close("Absendername")
     asked = open(f"{os.environ['HOME']}/pkexec").read()
     assert "-p Klingeldraht_Fax" in asked and "-m everywhere" in asked, asked
     letter = f"{os.environ['HOME']}/Mietvertrag.ps"
@@ -240,6 +242,8 @@ def faxes():
     press("Löschen")
     gone("Besetzt")
     preferences()
+    press("Fax")
+    time.sleep(0.5)
     press("Entfernen …")
     see("Drucker entfernt")
 
@@ -251,7 +255,7 @@ def faxes():
     press_in_dialog("Senden")
     see("Fax zugestellt")
     press_in_dialog("Schließen")
-    close("Benachrichtigungen")
+    close("Absendername")
     see("1 Seite · Zugestellt")
 
     # Not wanted any more.
@@ -542,6 +546,85 @@ def close(title=None):
     time.sleep(0.5)
 
 
+def field(name):
+    return node(name, "text", "entry").get_editable_text_iface()
+
+
+def calling():
+    """Calls out of the app, hanging up, and calls that others take."""
+    go("Anrufe")
+    see("Nimm „Mobilteil 1“ ab")
+    press("Auflegen")
+    gone("Nimm „Mobilteil 1“ ab")
+
+    log = f"{os.environ['HOME']}/players"
+    here = os.path.dirname(__file__)
+    players = [subprocess.Popen(["python3", "-I", f"{here}/player.py", *p, log]) for p in (("one", "Playing"), ("two", "Paused"))]
+    preferences()
+    press("Telefon")
+    see("Wenn du aus der App anrufst")
+    switch("Musik anhalten")
+    shot("40-preferences-phone")
+    close("Wenn du aus der App anrufst")
+
+    go("Anrufe")
+    press("Nummer wählen …")
+    see("Abheben startet den Anruf")
+    field("Name oder Nummer").set_text_contents("albrecht")
+    see("23125077 · Privat")
+    shot("41-dial-number")
+    press_in_dialog("Anrufen")
+    see("Gib eine Nummer ein oder wähle eine aus dem Telefonbuch.")
+    field("Name oder Nummer").set_text_contents("vogt")
+    time.sleep(0.4)
+    shot("42-dial-hit")
+    press_in_dialog("Anrufen")
+    see("Nimm „Mobilteil 1“ ab")
+    shot("43-ringing")
+    fake.write("pick up\n")
+    see("Wählt …")
+    shot("44-dialing")
+    fake.write("answer\n")
+    gone("Wählt …")
+    see("00:01")
+    fake.write("03023125014\ntake\n")
+    see("Laufende Gespräche")
+    shot("45-talks")
+    go("Übersicht")
+    see("Laufende Gespräche")
+    shot("46-overview")
+    fake.write("end\n")
+    see("Laufendes Gespräch")
+    fake.write("\n")
+    gone("Laufendes Gespräch")
+    until(lambda: open(log).read() == "one Paused\none Playing\n", f"music: {open(log).read()}")
+    ok("pauses the music, but only what was playing")
+    for player in players:
+        player.kill()
+
+    # Missed without a word from the call monitor.
+    since = len(notes())
+    fake.write("missed 02214710233\n")
+    time.sleep(0.3)
+    action("refresh")
+    note("AddNotification", "Verpasster Anruf: 02214710233", since)
+    # The answering machine has one, too.
+    until(lambda: texts().count(("label", "1")) == 2, "no count")
+    shot("47-count")
+    go("Anrufe")
+    until(lambda: texts().count(("label", "1")) == 1, "count is still there")
+    note("RemoveNotification", "missed-before", since)
+    since = len(notes())
+    fake.write("02214710233\n")
+    note("AddNotification", "Nicht im Telefonbuch · auf 4711", since)
+    note("AddNotification", "Sperren …", since)
+    fake.write("\n")
+    note("AddNotification", "Verpasster Anruf: 02214710233", since)
+    action("add-contact", GLib.Variant("s", "02214710233"))
+    see("Kontakt hinzufügen")
+    close()
+
+
 def contacts():
     action("add-contact", GLib.Variant("s", "02214710233"))
     see("Rufnummern")
@@ -599,12 +682,14 @@ def pages():
     if os.environ.get("LOOK"):
         # The router takes no faxes, so there is no test either.
         preferences()
+        shot("39-preferences")
+        press("Fax")
         see("Die Box nimmt von diesem Rechner keine Faxe an")
         action("test-fax")
         time.sleep(0.5)
         gone("Testfax senden")
         shot("38-preferences")
-        close("Benachrichtigungen")
+        close("Absendername")
     shot("29-fax")
     press("Hinweis schließen")
     gone("Die Box hat das letzte Fax nicht abgelegt")
@@ -761,7 +846,7 @@ if os.environ.get("ACTIONS"):
     shot("11-dial")
     press("Anrufen")
     see("Nimm das Telefon ab")
-    go("Anrufe")
+    calling()
     action("search")
     time.sleep(0.5)
     for letter in "vogt":
@@ -787,7 +872,12 @@ see("Gastzugang ist an")
 see("QR-Code anzeigen")
 shot("23-guests")
 press("QR-Code")
+see("••••••••")
+assert not any("Beispiel-Heim-2026" in n for _, n in texts()), "shows the password at once"
+shot("24a-code-hidden")
+press("Kennwort anzeigen")
 see("Beispiel-Heim-2026")
+time.sleep(0.3)
 shot("24-code")
 key(0xFF1B)
 time.sleep(0.5)
@@ -832,9 +922,13 @@ def install():
 
 
 install()
+since = len(notes())
+fake.write("missed 02214710233\nmissed 03023125014\n")
+time.sleep(0.3)
 app = subprocess.Popen([installed, "--background"])
 until(running, "not started")
-time.sleep(1.5)
+note("AddNotification", "2 verpasste Anrufe", since)
+note("AddNotification", "03023125014, 02214710233", since)
 assert not texts(), texts()
 ok("starts in the background")
 since = len(notes())

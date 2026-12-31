@@ -8,7 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Assistant that finds the router and creates an access of its own on it
 - Notifications for incoming and missed calls with names, also without a window
+- One notification for all calls missed while the app was not running, and a count
+  of the ones you have not looked at
+- Save or block an unknown number from its notification
 - List of calls with search and filters, dialing back through the router
+- Dial any number or contact, choose the phone that rings, and hang up before the
+  other side answers
+- Current calls with their duration, also those made with the phones
+- Pause music while somebody is on the phone, off by default
 - Answering machine: listen, mark, delete
 - Phone book: search, create, edit and delete contacts, block and unblock numbers
 - Extensions of a company get its name if the phone book has its number ending in "-0"
@@ -25,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Router settings: answering machines, call diversions, wake-up calls, Wi-Fi, and
   with full rights updates, time server, DHCP, port forwarding, network storage,
   backup, reconnect and restart
+- Preferences on three pages: general, phone, fax
+- The Wi-Fi password is only readable after a click
 - Links that open the right page of the router's web interface
 - After an update, the app switches to the new version by itself while no window is
   open and nobody is calling

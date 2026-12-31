@@ -6,7 +6,9 @@ use std::rc::Rc;
 use adw::prelude::*;
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
+use crate::app::State;
 use crate::rows;
+use crate::talks::Talks;
 use crate::text::t;
 
 /// Rows are not cheap, and hardly anyone scrolls through all calls.
@@ -18,6 +20,7 @@ pub struct Calls {
     entry: gtk::SearchEntry,
     filter: adw::ToggleGroup,
     content: adw::PreferencesPage,
+    talks: Talks,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     calls: RefCell<Option<Vec<Call>>>,
     limit: Cell<usize>,
@@ -28,6 +31,13 @@ impl Calls {
         let search = rows::search_button();
         let header = adw::HeaderBar::new();
         header.pack_start(&search);
+        header.pack_end(
+            &gtk::Button::builder()
+                .icon_name("call-start-symbolic")
+                .tooltip_text(t("Dial Number…"))
+                .action_name("app.dial-number")
+                .build(),
+        );
         let view = adw::ToolbarView::new();
         let (entry, bar) = rows::search_bar(&search, &view);
         let filter = adw::ToggleGroup::builder()
@@ -47,6 +57,8 @@ impl Calls {
         }
         filter.set_active_name(Some("all"));
         let content = adw::PreferencesPage::new();
+        let talks = Talks::new();
+        content.add(&talks.group);
         view.add_top_bar(&header);
         view.add_top_bar(&bar);
         view.add_top_bar(&filter);
@@ -57,6 +69,7 @@ impl Calls {
             entry,
             filter,
             content,
+            talks,
             groups: RefCell::default(),
             calls: RefCell::default(),
             limit: Cell::new(STEP),
@@ -77,6 +90,10 @@ impl Calls {
         });
         this.fill();
         this
+    }
+
+    pub fn update_talks(&self, state: &State) {
+        self.talks.update(state);
     }
 
     pub fn update(self: &Rc<Self>, calls: &[Call]) {

@@ -2,12 +2,10 @@
 
 ## Next
 
-- [ ] Telephony: choose the phone that rings, hang up, show a running call, block or save from the notification, report calls missed while the app was off, pause music
 - [ ] Softphone: take and make calls on the computer, as an IP phone of the router
 - [ ] Keep calls locally if wanted, export as CSV, save recordings
 - [ ] Several phone books, read and write vCards, names from GNOME Contacts
 - [ ] Data usage per day and month, log of outages and address changes, event log of the router
-- [ ] Split the preferences into pages: general, phone, fax
 
 ## To check on a real router
 
@@ -17,6 +15,9 @@ So far only tested against the pretend router:
 - [ ] Installing the update of a repeater
 - [ ] Contacts: create, edit, delete. WPS. Search for updates
 - [ ] Messages: play, mark, delete. Dial back, block and unblock numbers
+- [ ] Dialing: choose the phone, hang up while it rings and while it dials. When does the call monitor report the call?
+- [ ] Current calls: duration, name of the phone. Music pauses and goes on
+- [ ] Calls missed while the app was off, and after standby
 - [ ] Guest network, waking devices
 - [ ] Router settings, each once. Where does it want a confirmation (error 866)?
 - [ ] Line values of fiber and DSL, on a router with a connection of its own

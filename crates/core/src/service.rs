@@ -33,8 +33,23 @@ pub struct Ringing {
     pub line: String,
 }
 
+/// A call that someone in the home makes or has taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Talk {
+    pub connection: u32,
+    pub number: Option<String>,
+    pub name: Option<String>,
+    pub outgoing: bool,
+    /// The phone, once a call with it is in the list.
+    pub device: Option<String>,
+    /// `None` until the other side has taken it.
+    pub since: Option<Instant>,
+}
+
 #[derive(Debug)]
 pub enum Notice {
+    /// All calls that are going on, on every change.
+    Talks(Vec<Talk>),
     Monitor(Monitor),
     /// Comes again for the same call when its name is found late.
     Ringing(Ringing),
@@ -188,6 +203,9 @@ pub async fn run(
     let mut ringing: HashMap<u32, Ringing> = HashMap::new();
     let mut faxes = HashSet::new();
     let mut unclear: Vec<Unclear> = Vec::new();
+    let mut talks: Vec<Talk> = Vec::new();
+    let mut shown: Vec<Talk> = Vec::new();
+    let mut devices: HashMap<u32, String> = HashMap::new();
     let mut told = false;
     // The calls in the last list.
     let mut known: Option<HashSet<u32>> = None;
@@ -208,6 +226,7 @@ pub async fn run(
                 }
                 Some(Command::Reconnect) => {
                     out.extend(ringing.drain().map(|(_, r)| Notice::Ended(r)));
+                    talks.clear();
                     updates = watch();
                     // Perhaps back in the own network, or allowed again.
                     blocked = false;
@@ -222,6 +241,13 @@ pub async fn run(
                             out.push(Notice::Ringing(call.clone()));
                         }
                     }
+                    for call in talks.iter_mut().filter(|c| c.name.is_none()) {
+                        call.name = call.number.as_deref().and_then(|n| names.name(n)).map(Into::into);
+                    }
+                    // The newest entry has the current name of the phone.
+                    devices = l.data.calls.iter().rev()
+                        .filter_map(|c| Some((c.port, c.device.clone()?)))
+                        .collect();
                     let mut found = HashSet::new();
                     for mut open in std::mem::take(&mut unclear) {
                         open.known.extend(&found);
@@ -247,6 +273,7 @@ pub async fn run(
                 Err(e) => {
                     if needs_setup(&e) {
                         blocked = true;
+                        talks.clear();
                         out.extend(ringing.drain().map(|(_, r)| Notice::Ended(r)));
                     }
                     out.push(Notice::Failed(e));
@@ -272,6 +299,7 @@ pub async fn run(
                 }
                 Update::Disconnected { refused } => {
                     out.extend(ringing.drain().map(|(_, r)| Notice::Ended(r)));
+                    talks.clear();
                     out.push(Notice::Monitor(if refused { Monitor::Off } else { Monitor::Unreachable }));
                 }
                 Update::Call(_) if blocked => {}
@@ -285,20 +313,45 @@ pub async fn run(
                     ringing.insert(connection, call.clone());
                     out.push(Notice::Ringing(call));
                 }
-                Update::Call(Event::Dial { .. }) => {}
+                Update::Call(Event::Dial { connection, extension, called, .. }) => {
+                    talks.retain(|t| t.connection != connection);
+                    if extension != FAX {
+                        talks.push(Talk {
+                            connection,
+                            name: names.name(&called).map(Into::into),
+                            number: Some(called).filter(|n| !n.is_empty()),
+                            outgoing: true,
+                            device: devices.get(&extension).cloned(),
+                            since: None,
+                        });
+                    }
+                }
                 Update::Call(Event::Connect { connection, extension }) => {
                     if extension == FAX {
                         faxes.insert(connection);
+                    }
+                    if let Some(talk) = talks.iter_mut().find(|t| t.connection == connection) {
+                        talk.since = Some(Instant::now());
                     }
                     if let Some(call) = ringing.remove(&connection) {
                         let machine = (40..=49).contains(&extension);
                         out.push(Notice::Ended(call.clone()));
                         if machine {
                             out.push(Notice::Missed(call));
+                        } else if extension != FAX {
+                            talks.push(Talk {
+                                connection,
+                                name: call.name,
+                                number: call.number,
+                                outgoing: false,
+                                device: devices.get(&extension).cloned(),
+                                since: Some(Instant::now()),
+                            });
                         }
                     }
                 }
                 Update::Call(Event::Disconnect { connection, .. }) => {
+                    talks.retain(|t| t.connection != connection);
                     if let Some(call) = ringing.remove(&connection) {
                         out.push(Notice::Ended(call.clone()));
                         match &known {
@@ -316,6 +369,10 @@ pub async fn run(
                     }
                 }
             },
+        }
+        if shown != talks {
+            shown.clone_from(&talks);
+            out.push(Notice::Talks(talks.clone()));
         }
         if told == unclear.is_empty() {
             told = !told;

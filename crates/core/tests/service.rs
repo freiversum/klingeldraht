@@ -224,3 +224,42 @@ async fn monitor_switched_off() {
         .await;
     assert_eq!(state, Monitor::Off);
 }
+
+#[tokio::test]
+async fn follows_calls() {
+    let fake = FakeBox::start().await.unwrap();
+    let access = access(&fake).await;
+    let mut service = Service::start(access.clone());
+    service.ready().await;
+    let talks = |n: Notice| match n {
+        Notice::Talks(talks) => Some(talks),
+        _ => None,
+    };
+
+    // Someone calls and is taken. An answering machine is no talk.
+    for (extension, taken) in [(40, false), (10, true)] {
+        fake.ring("03023125014");
+        service.ringing().await;
+        fake.take(extension);
+        service.ended().await;
+        if taken {
+            let list = service.next(talks).await;
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].device.as_deref(), Some("Mobilteil 1"));
+            assert!(list[0].name.is_some() && !list[0].outgoing && list[0].since.is_some());
+        }
+        fake.hang_up();
+    }
+    assert_eq!(service.next(talks).await, []);
+
+    let router = Router::open(&access).await.unwrap();
+    router.dial("04066969118").await.unwrap();
+    fake.pick_up();
+    let list = service.next(talks).await;
+    assert!(list[0].outgoing && list[0].since.is_none());
+    assert_eq!(list[0].number.as_deref(), Some("04066969118"));
+    fake.answer();
+    assert!(service.next(talks).await[0].since.is_some());
+    router.stop_dialling().await.unwrap();
+    assert_eq!(service.next(talks).await, []);
+}

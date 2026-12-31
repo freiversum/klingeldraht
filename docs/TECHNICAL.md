@@ -27,7 +27,7 @@ Texts are English in the source, German in `po/de.po`. After a change run
 ```bash
 build-aux/ui-test/run.sh           # setup and all pages
 LOOK=1 build-aux/ui-test/run.sh    # narrow, dark, without the call monitor
-ACTIONS=1 build-aux/ui-test/run.sh # block, delete, dial, search
+ACTIONS=1 build-aux/ui-test/run.sh # block, delete, dial, current calls, search
 FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
 DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls, new devices
@@ -83,6 +83,13 @@ app never scrapes the web interface. What is not documented:
   therefore come from its list of calls first, then from the phone books.
 - The call monitor reports a received fax only as RING and DISCONNECT. Whether a
   call was missed is taken from the list of calls, a few seconds later.
+- Dialing is the dialling help of the router (`X_VoIP`): a phone rings, and the
+  number is dialled when it is picked up. The chosen phone is a setting of the
+  router and counts for every program. IP phones cannot be chosen.
+- The call monitor knows a phone only as a number. Its name comes from the latest
+  call with that phone in the list.
+- `missed.json` in the data folder keeps the date and id of the newest call that was
+  told and of the newest one that was looked at, never a number.
 - `HostFilter` only knows IP addresses. Before each change, the app looks up the
   current one of the device and stops if it is not unique. A block takes effect
   with a delay, the app waits until the router reports it.

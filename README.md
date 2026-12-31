@@ -9,7 +9,8 @@ machine, send a fax and keep an eye on your home network.
 
 - **Calls:** a notification with the caller's name while the phone rings, even
   with the window closed. The list of calls can be searched and filtered, and
-  the router dials back for you.
+  the router dials for you. See who is on the phone and for how long, and which
+  calls you missed while the computer was off.
 - **Answering machine:** listen to, mark and delete messages.
 - **Phone book:** search and edit contacts, block numbers.
 - **Fax:** read received faxes, and send PDF files from the app or from any

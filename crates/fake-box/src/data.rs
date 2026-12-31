@@ -114,6 +114,9 @@ pub fn calls(fax: bool, missed: &[String]) -> String {
     format!("<?xml version=\"1.0\"?><root><timestamp>1</timestamp>{items}</root>")
 }
 
+/// As the router names them.
+pub const PHONES: [&str; 3] = ["DECT: Mobilteil 1", "DECT: Mobilteil 2", "FON1: Telefon"];
+
 type Contact = (
     u32,
     u32,

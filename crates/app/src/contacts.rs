@@ -138,7 +138,7 @@ impl Contacts {
     }
 }
 
-fn kind(number: &Number) -> String {
+pub fn kind(number: &Number) -> String {
     kind_name(&number.kind)
 }
 
@@ -308,7 +308,7 @@ impl Numbers {
     }
 }
 
-fn is_number(text: &str) -> bool {
+pub fn is_number(text: &str) -> bool {
     text.contains(|c: char| c.is_ascii_digit())
         && text
             .chars()

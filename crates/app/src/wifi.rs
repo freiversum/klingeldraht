@@ -359,7 +359,7 @@ fn dialog(network: &Network, password: Option<String>) -> adw::Dialog {
         .build();
     list.append(&rows::property(&t("Network"), &network.ssid));
     if let Some(password) = &password {
-        list.append(&rows::property(&t("Password"), password));
+        list.append(&rows::secret(&t("Password"), password));
     }
     content.append(&list);
     let view = adw::ToolbarView::new();

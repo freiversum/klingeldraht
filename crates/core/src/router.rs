@@ -14,6 +14,8 @@ use crate::phonebook::{self, Contact, Directory, Number};
 use crate::wlan::{self, Network, Wps};
 use crate::{Access, Error, access, download, wake, xml};
 
+/// More than any router can have.
+const MAX_PHONES: u32 = 40;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -650,6 +652,49 @@ impl Router {
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .map(Into::into))
+    }
+
+    /// The phones that can ring for [`dial`](Self::dial).
+    pub async fn phones(&self) -> Result<Vec<String>, Error> {
+        let mut phones = Vec::new();
+        for index in 1..=MAX_PHONES {
+            match self
+                .call(
+                    "X_VoIP1",
+                    "X_AVM-DE_GetPhonePort",
+                    &[("NewIndex", &index.to_string())],
+                )
+                .await
+            {
+                Ok(out) => match out.get("NewX_AVM-DE_PhoneName").map(str::trim) {
+                    Some(name) if !name.is_empty() => phones.push(name.to_owned()),
+                    _ => break,
+                },
+                // Past the last one.
+                Err(Error::Router { code: 713 | 402 }) => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(phones)
+    }
+
+    /// Picks the phone for [`dial`](Self::dial), for every program that uses
+    /// the dialling help. `phone` is one of [`phones`](Self::phones).
+    pub async fn set_dialling_phone(&self, phone: &str) -> Result<(), Error> {
+        self.call(
+            "X_VoIP1",
+            "X_AVM-DE_DialSetConfig",
+            &[("NewX_AVM-DE_PhoneName", phone)],
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Stops what [`dial`](Self::dial) has begun.
+    pub async fn stop_dialling(&self) -> Result<(), Error> {
+        self.call("X_VoIP1", "X_AVM-DE_DialHangup", &[])
+            .await
+            .map(drop)
     }
 
     /// Lets the router call: the own phone rings, and the number is dialled

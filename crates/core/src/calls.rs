@@ -45,6 +45,8 @@ pub struct Call {
     pub id: u32,
     pub kind: Kind,
     pub medium: Medium,
+    /// The extension, as the call monitor tells it, too.
+    pub port: u32,
     /// The other side; `None` if withheld.
     pub number: Option<String>,
     /// From the phone book of the router.
@@ -86,6 +88,7 @@ pub fn parse(document: &str) -> Result<Vec<Call>, Error> {
                     6 | 40..=49 => Medium::AnsweringMachine,
                     _ => Medium::Voice,
                 },
+                port,
                 number: xml::text(n, other),
                 name: xml::text(n, "Name"),
                 line: xml::text(n, own_number).or_else(|| xml::text(n, own)),

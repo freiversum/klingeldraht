@@ -19,12 +19,20 @@ fn who(call: &Ringing) -> String {
         .unwrap_or_else(|| t("Withheld number"))
 }
 
-fn build(title: &str, icon: &str, call: &Ringing) -> gio::Notification {
+/// `known`: the phone book was read, so a missing name means something.
+fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notification {
     let notification = gio::Notification::new(title);
     // Without a name, the number is already in the title.
     let mut body = Vec::new();
     if call.name.is_some() {
         body.extend(call.number.clone());
+    }
+    let stranger = call
+        .number
+        .as_ref()
+        .filter(|_| known && call.name.is_none());
+    if stranger.is_some() {
+        body.push(t("Not in the phone book"));
     }
     if !call.line.is_empty() {
         body.push(fill(&t("on {}"), &call.line));
@@ -39,14 +47,27 @@ fn build(title: &str, icon: &str, call: &Ringing) -> gio::Notification {
             Some(&number.to_variant()),
         );
     }
+    if let Some(number) = stranger {
+        notification.add_button_with_target_value(
+            &t("Save…"),
+            "app.add-contact",
+            Some(&number.to_variant()),
+        );
+        notification.add_button_with_target_value(
+            &t("Block…"),
+            "app.block",
+            Some(&(number, number).to_variant()),
+        );
+    }
     notification
 }
 
-pub fn ringing(application: &adw::Application, call: &Ringing) {
+pub fn ringing(application: &adw::Application, call: &Ringing, known: bool) {
     let notification = build(
         &fill(&t("{} is calling"), &who(call)),
         "call-incoming-symbolic",
         call,
+        known,
     );
     notification.set_priority(gio::NotificationPriority::High);
     application.send_notification(Some(&ringing_id(call)), &notification);
@@ -57,14 +78,62 @@ pub fn ended(application: &adw::Application, call: &Ringing) {
 }
 
 /// Unlike the one for ringing, this one stays.
-pub fn missed(application: &adw::Application, call: &Ringing) {
+pub fn missed(application: &adw::Application, call: &Ringing, known: bool) {
     let notification = build(
         &fill(&t("Missed call from {}"), &who(call)),
         "call-missed-symbolic",
         call,
+        known,
     );
+    notification.set_default_action("app.show-calls");
     let now = glib::real_time();
     application.send_notification(Some(&format!("missed-{now}")), &notification);
+}
+
+/// The names of the missed calls that fit into a notification.
+const NAMES: usize = 4;
+
+/// Calls from while the app was not running, in one notification.
+pub fn missed_before(application: &adw::Application, calls: &[&Call]) {
+    let who = |c: &Call| {
+        c.name
+            .clone()
+            .or_else(|| c.number.clone())
+            .unwrap_or_else(|| t("Withheld number"))
+    };
+    let (title, body) = match calls {
+        [] => return,
+        [call] => (
+            fill(&t("Missed call from {}"), &who(call)),
+            call.date.map(crate::rows::when).unwrap_or_default(),
+        ),
+        calls => {
+            let mut names: Vec<_> = Vec::new();
+            for name in calls.iter().map(|c| who(c)) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            if names.len() > NAMES {
+                names.truncate(NAMES);
+                names.push("…".into());
+            }
+            (
+                fill(&t("{} missed calls"), &calls.len().to_string()),
+                names.join(", "),
+            )
+        }
+    };
+    let notification = gio::Notification::new(&title);
+    notification.set_body(Some(&body));
+    notification.set_icon(&gio::ThemedIcon::new("call-missed-symbolic"));
+    notification.set_default_action("app.show-calls");
+    application.send_notification(Some("missed-before"), &notification);
+}
+
+/// The user has seen the list.
+pub fn missed_seen(application: &adw::Application) {
+    application.withdraw_notification("missed-before");
 }
 
 fn device_id(mac: &str) -> String {

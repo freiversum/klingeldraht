@@ -112,6 +112,7 @@ mod tests {
             id: 1,
             kind: Kind::Incoming,
             medium: Medium::Fax,
+            port: 0,
             number: None,
             name: None,
             line: Some(line.into()),

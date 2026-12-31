@@ -3,268 +3,248 @@ msgid ""
 msgstr ""
 "Project-Id-Version: klingeldraht\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 18:28+0100\n"
+"POT-Creation-Date: 2026-12-31 18:49+0100\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: crates/app/src/app.rs:308
+#: crates/app/src/app.rs:326
 msgid "Number copied"
 msgstr "Nummer kopiert"
 
-#: crates/app/src/app.rs:754
+#: crates/app/src/app.rs:776
 #, rust-format
 msgid "Update {}?"
 msgstr "{} aktualisieren?"
 
-#: crates/app/src/app.rs:755
+#: crates/app/src/app.rs:777
 msgid "It restarts for that. Devices connected to it are without a network for a few minutes."
 msgstr "Das Gerät startet dafür neu. Was daran hängt, ist einige Minuten ohne Netz."
 
-#: crates/app/src/app.rs:756 crates/app/src/config.rs:489
+#: crates/app/src/app.rs:778 crates/app/src/config.rs:489
 msgid "Install"
 msgstr "Installieren"
 
-#: crates/app/src/app.rs:763
+#: crates/app/src/app.rs:785
 #, rust-format
 msgid "{} installs its update"
 msgstr "{} installiert sein Update"
 
-#: crates/app/src/app.rs:996
+#: crates/app/src/app.rs:1018
 msgid "Guest access is on"
 msgstr "Gastzugang ist an"
 
-#: crates/app/src/app.rs:997
+#: crates/app/src/app.rs:1019
 msgid "Guest access is off"
 msgstr "Gastzugang ist aus"
 
-#: crates/app/src/app.rs:1055
+#: crates/app/src/app.rs:1077
 msgid "Sends a test page from one of your numbers to the other"
 msgstr "Schickt eine Testseite von einer deiner Nummern an die andere"
 
-#: crates/app/src/app.rs:1140 crates/app/src/fax_test.rs:61
+#: crates/app/src/app.rs:1162 crates/app/src/fax_test.rs:61
 msgid "Connect to the router first"
 msgstr "Verbinde dich zuerst mit der Box"
 
-#: crates/app/src/app.rs:1142
+#: crates/app/src/app.rs:1164
 msgid "A fax is still being sent"
 msgstr "Es wird noch ein Fax gesendet"
 
-#: crates/app/src/app.rs:1159 crates/app/src/fax.rs:616
+#: crates/app/src/app.rs:1181 crates/app/src/fax.rs:616
 msgid "The document is gone"
 msgstr "Das Dokument ist nicht mehr da"
 
-#: crates/app/src/app.rs:1262 crates/app/src/fax_send.rs:583
+#: crates/app/src/app.rs:1284 crates/app/src/fax_send.rs:583
 msgid "Fax delivered"
 msgstr "Fax zugestellt"
 
-#: crates/app/src/app.rs:1263 crates/app/src/fax_send.rs:588
+#: crates/app/src/app.rs:1285 crates/app/src/fax_send.rs:588
 msgid "Fax not delivered"
 msgstr "Fax nicht zugestellt"
 
-#: crates/app/src/app.rs:1266 crates/app/src/app.rs:1267
+#: crates/app/src/app.rs:1288 crates/app/src/app.rs:1289
 #: crates/app/src/fax.rs:161 crates/app/src/fax_send.rs:482
 #: crates/app/src/fax_send.rs:572
 #, rust-format
 msgid "To {}"
 msgstr "An {}"
 
-#: crates/app/src/app.rs:1307
+#: crates/app/src/app.rs:1329
 msgid "Print Job"
 msgstr "Druckauftrag"
 
-#: crates/app/src/app.rs:1330
+#: crates/app/src/app.rs:1352
 #, rust-format
 msgid "The printer cannot start: {}"
 msgstr "Der Drucker startet nicht: {}"
 
-#: crates/app/src/app.rs:1348
+#: crates/app/src/app.rs:1370
 #, rust-format
 msgid "Not changed: {}"
 msgstr "Nicht geändert: {}"
 
-#: crates/app/src/app.rs:1358
+#: crates/app/src/app.rs:1380
 msgid "Printer is set up"
 msgstr "Drucker ist eingerichtet"
 
-#: crates/app/src/app.rs:1360
+#: crates/app/src/app.rs:1382
 msgid "Printer removed"
 msgstr "Drucker entfernt"
 
-#: crates/app/src/app.rs:1659
+#: crates/app/src/app.rs:1703
 msgid "Marked as new"
 msgstr "Als neu markiert"
 
-#: crates/app/src/app.rs:1697 crates/app/src/device.rs:652
+#: crates/app/src/app.rs:1741 crates/app/src/device.rs:652
 msgid "Copied"
 msgstr "Kopiert"
 
-#: crates/app/src/app.rs:1725
+#: crates/app/src/app.rs:1769
 #, rust-format
 msgid "Wake-up call sent to {}"
 msgstr "Weckruf an {} gesendet"
 
-#: crates/app/src/app.rs:1748
+#: crates/app/src/app.rs:1799
 msgid "Number unblocked"
 msgstr "Nummer entsperrt"
 
-#: crates/app/src/app.rs:1800
+#: crates/app/src/app.rs:1851
 msgid "Delete Contact?"
 msgstr "Kontakt löschen?"
 
-#: crates/app/src/app.rs:1802
+#: crates/app/src/app.rs:1853
 #, rust-format
 msgid "{} is removed from the phone book of the router, and with it from all phones that use it."
 msgstr "{} verschwindet aus dem Telefonbuch der Box und damit aus allen Telefonen, die es nutzen."
 
-#: crates/app/src/app.rs:1805 crates/app/src/app.rs:1909
-#: crates/app/src/app.rs:1931 crates/app/src/config.rs:550
+#: crates/app/src/app.rs:1856 crates/app/src/app.rs:1960
+#: crates/app/src/app.rs:1982 crates/app/src/config.rs:550
 #: crates/app/src/config.rs:563
 msgid "Delete"
 msgstr "Löschen"
 
-#: crates/app/src/app.rs:1808
+#: crates/app/src/app.rs:1859
 msgid "Contact deleted"
 msgstr "Kontakt gelöscht"
 
-#: crates/app/src/app.rs:1891 crates/app/src/config.rs:646
+#: crates/app/src/app.rs:1942 crates/app/src/config.rs:646
 #: crates/app/src/fax.rs:131 crates/app/src/fax_send.rs:150
 #: crates/app/src/fax_send.rs:245
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: crates/app/src/app.rs:1896 crates/app/src/device.rs:647
+#: crates/app/src/app.rs:1947 crates/app/src/device.rs:647
 #: crates/app/src/fax_send.rs:579 crates/app/src/messages.rs:241
 msgid "Close"
 msgstr "Schließen"
 
-#: crates/app/src/app.rs:1907
+#: crates/app/src/app.rs:1958
 msgid "Delete Fax?"
 msgstr "Fax löschen?"
 
-#: crates/app/src/app.rs:1908
+#: crates/app/src/app.rs:1959
 msgid "The fax and its document are removed from the list on this computer."
 msgstr "Das Fax und sein Dokument verschwinden aus der Liste auf diesem Rechner."
 
-#: crates/app/src/app.rs:1918
+#: crates/app/src/app.rs:1969
 msgid "Fax deleted"
 msgstr "Fax gelöscht"
 
-#: crates/app/src/app.rs:1926
+#: crates/app/src/app.rs:1977
 msgid "Delete Message?"
 msgstr "Nachricht löschen?"
 
-#: crates/app/src/app.rs:1928
+#: crates/app/src/app.rs:1979
 #, rust-format
 msgid "The message from {} is deleted on the router and cannot be restored."
 msgstr "Die Nachricht von {} wird auf der Box gelöscht und lässt sich nicht wiederherstellen."
 
-#: crates/app/src/app.rs:1937
+#: crates/app/src/app.rs:1988
 msgid "Message deleted"
 msgstr "Nachricht gelöscht"
 
-#: crates/app/src/app.rs:1947
+#: crates/app/src/app.rs:1998
 msgid "Block Number?"
 msgstr "Nummer sperren?"
 
-#: crates/app/src/app.rs:1949
+#: crates/app/src/app.rs:2000
 #, rust-format
 msgid "The router then rejects all calls from {}. You can undo this in the phone book under “Blocked”."
 msgstr "Die Box weist dann alle Anrufe von {} ab. Rückgängig machst du das im Telefonbuch unter „Gesperrt“."
 
-#: crates/app/src/app.rs:1952 crates/app/src/device.rs:409
+#: crates/app/src/app.rs:2003 crates/app/src/device.rs:409
 msgid "Block"
 msgstr "Sperren"
 
-#: crates/app/src/app.rs:1955
+#: crates/app/src/app.rs:2006
 msgid "Number blocked"
 msgstr "Nummer gesperrt"
 
-#: crates/app/src/app.rs:1969
-msgid "Dialling Help Is Off"
-msgstr "Wählhilfe ist aus"
-
-#: crates/app/src/app.rs:1970
-msgid "The router can only call for you when a phone is chosen for the dialling help. You find it in the interface of the router, with the calls."
-msgstr "Die Box kann nur für dich wählen, wenn ein Telefon für die Wählhilfe festgelegt ist. Du findest sie in der Oberfläche der Box bei den Anrufen."
-
-#: crates/app/src/app.rs:1971 crates/app/src/app.rs:2025
-#: crates/app/src/rows.rs:22
-msgid "Open Router"
-msgstr "Box öffnen"
-
-#: crates/app/src/app.rs:1980
-#, rust-format
-msgid "“{}” rings. When you pick up, the router dials {}."
-msgstr "„{}“ klingelt. Nimmst du ab, wählt die Box {}."
-
-#: crates/app/src/app.rs:1984
-#, rust-format
-msgid "Call {}?"
-msgstr "{} anrufen?"
-
-#: crates/app/src/app.rs:1986 crates/app/src/rows.rs:115
-msgid "Call"
-msgstr "Anrufen"
-
-#: crates/app/src/app.rs:1989
-msgid "Pick up the phone"
-msgstr "Nimm das Telefon ab"
-
-#: crates/app/src/app.rs:2002
+#: crates/app/src/app.rs:2151
 msgid "Disconnect from Router?"
 msgstr "Verbindung zur Box trennen?"
 
-#: crates/app/src/app.rs:2003
+#: crates/app/src/app.rs:2152
 msgid "Klingeldraht forgets its login and no longer reports calls. The router keeps its entry for the app until you remove it there, under “Apps” with the users."
 msgstr "Klingeldraht vergisst seinen Zugang und meldet keine Anrufe mehr. Auf der Box bleibt der Eintrag für die App stehen, bis du ihn dort bei den Benutzern unter „Apps“ entfernst."
 
-#: crates/app/src/app.rs:2004
+#: crates/app/src/app.rs:2153
 msgid "Disconnect"
 msgstr "Trennen"
 
-#: crates/app/src/app.rs:2024
+#: crates/app/src/app.rs:2173
 msgid "The entry on the router is still there"
 msgstr "Der Eintrag auf der Box ist noch da"
 
-#: crates/app/src/app.rs:2072
+#: crates/app/src/app.rs:2174 crates/app/src/rows.rs:22
+msgid "Open Router"
+msgstr "Box öffnen"
+
+#: crates/app/src/app.rs:2222
 msgid "Reports calls from your FRITZ!Box. Unofficial, not connected to the maker of the router."
 msgstr "Meldet Anrufe deiner Fritzbox. Inoffiziell, ohne Bezug zum Hersteller der Box."
 
-#: crates/app/src/calls.rs:41 crates/app/src/config.rs:460
+#: crates/app/src/calls.rs:37
+msgid "Dial Number…"
+msgstr "Nummer wählen …"
+
+#: crates/app/src/calls.rs:51 crates/app/src/config.rs:460
 msgid "All"
 msgstr "Alle"
 
-#: crates/app/src/calls.rs:42 crates/app/src/rows.rs:182
+#: crates/app/src/calls.rs:52 crates/app/src/rows.rs:224
 msgid "Missed"
 msgstr "Verpasst"
 
-#: crates/app/src/calls.rs:43 crates/app/src/rows.rs:186
+#: crates/app/src/calls.rs:53 crates/app/src/rows.rs:228
+#: crates/app/src/talks.rs:105
 msgid "Incoming"
 msgstr "Eingehend"
 
-#: crates/app/src/calls.rs:44 crates/app/src/rows.rs:184
+#: crates/app/src/calls.rs:54 crates/app/src/rows.rs:226
+#: crates/app/src/talks.rs:103
 msgid "Outgoing"
 msgstr "Ausgehend"
 
-#: crates/app/src/calls.rs:115 crates/app/src/config.rs:139
+#: crates/app/src/calls.rs:132 crates/app/src/config.rs:139
 #: crates/app/src/config.rs:352 crates/app/src/contacts.rs:130
 #: crates/app/src/device.rs:243 crates/app/src/devices.rs:326
-#: crates/app/src/fax.rs:153 crates/app/src/home.rs:62
-#: crates/app/src/home.rs:118 crates/app/src/home.rs:126
-#: crates/app/src/home.rs:169 crates/app/src/internet.rs:104
-#: crates/app/src/internet.rs:160 crates/app/src/messages.rs:37
-#: crates/app/src/messages.rs:311 crates/app/src/wifi.rs:134
+#: crates/app/src/dial.rs:61 crates/app/src/fax.rs:153
+#: crates/app/src/home.rs:64 crates/app/src/home.rs:123
+#: crates/app/src/home.rs:131 crates/app/src/home.rs:178
+#: crates/app/src/internet.rs:104 crates/app/src/internet.rs:160
+#: crates/app/src/messages.rs:37 crates/app/src/messages.rs:311
+#: crates/app/src/wifi.rs:134
 msgid "Loading…"
 msgstr "Lädt …"
 
-#: crates/app/src/calls.rs:117
+#: crates/app/src/calls.rs:134
 msgid "No calls found"
 msgstr "Keine Anrufe gefunden"
 
-#: crates/app/src/calls.rs:138
+#: crates/app/src/calls.rs:155
 msgid "Show Older Calls"
 msgstr "Ältere Anrufe anzeigen"
 
@@ -285,8 +265,8 @@ msgstr "Nimmt sofort ab"
 msgid "Answers after {} seconds"
 msgstr "Nimmt nach {} Sekunden ab"
 
-#: crates/app/src/config.rs:164 crates/app/src/home.rs:56
-#: crates/app/src/shell.rs:77
+#: crates/app/src/config.rs:164 crates/app/src/home.rs:58
+#: crates/app/src/shell.rs:79
 msgid "Answering Machine"
 msgstr "Anrufbeantworter"
 
@@ -303,7 +283,7 @@ msgid "Wi-Fi and Home Network"
 msgstr "WLAN und Heimnetz"
 
 #: crates/app/src/config.rs:220 crates/app/src/devices.rs:342
-#: crates/app/src/devices.rs:343 crates/app/src/shell.rs:87
+#: crates/app/src/devices.rs:343 crates/app/src/shell.rs:89
 msgid "Wi-Fi"
 msgstr "WLAN"
 
@@ -323,7 +303,7 @@ msgstr "Alle Geräte im WLAN verlieren die Verbindung, vielleicht auch dieser Re
 msgid "Switch Off"
 msgstr "Ausschalten"
 
-#: crates/app/src/config.rs:272 crates/app/src/config.rs:939
+#: crates/app/src/config.rs:272 crates/app/src/config.rs:944
 #: crates/app/src/wifi.rs:22
 msgid "Guest Access"
 msgstr "Gastzugang"
@@ -388,7 +368,7 @@ msgstr "Updates, Netzwerk, Portfreigaben, Sicherung und Neustart"
 msgid "Lock"
 msgstr "Sperren"
 
-#: crates/app/src/config.rs:363 crates/app/src/config.rs:1011
+#: crates/app/src/config.rs:363 crates/app/src/config.rs:1016
 msgid "Time Servers"
 msgstr "Zeitserver"
 
@@ -401,8 +381,8 @@ msgstr "Adressen von {} bis {}"
 msgid "Assigns no addresses"
 msgstr "Vergibt keine Adressen"
 
-#: crates/app/src/config.rs:381 crates/app/src/config.rs:1049
-#: crates/app/src/home.rs:78 crates/app/src/wifi.rs:104
+#: crates/app/src/config.rs:381 crates/app/src/config.rs:1054
+#: crates/app/src/home.rs:80 crates/app/src/wifi.rs:104
 msgid "Home Network"
 msgstr "Heimnetz"
 
@@ -414,7 +394,7 @@ msgstr "aus"
 msgid "on"
 msgstr "an"
 
-#: crates/app/src/config.rs:394 crates/app/src/config.rs:1093
+#: crates/app/src/config.rs:394 crates/app/src/config.rs:1098
 msgid "Network Storage"
 msgstr "Speicher im Netz"
 
@@ -606,237 +586,238 @@ msgstr "{} bis {}"
 msgid "All phones"
 msgstr "Alle Telefone"
 
-#: crates/app/src/config.rs:784 crates/app/src/setup.rs:96
+#: crates/app/src/config.rs:789 crates/app/src/setup.rs:96
 #: crates/app/src/setup.rs:97
 msgid "User"
 msgstr "Benutzer"
 
-#: crates/app/src/config.rs:786 crates/app/src/config.rs:921
+#: crates/app/src/config.rs:791 crates/app/src/config.rs:926
 #: crates/app/src/setup.rs:99 crates/app/src/wifi.rs:362
 msgid "Password"
 msgstr "Kennwort"
 
-#: crates/app/src/config.rs:799
+#: crates/app/src/config.rs:804
 msgid "Unlock"
 msgstr "Entsperren"
 
-#: crates/app/src/config.rs:807
+#: crates/app/src/config.rs:812
 msgid "All Rights Needed"
 msgstr "Volle Rechte nötig"
 
-#: crates/app/src/config.rs:809
+#: crates/app/src/config.rs:814
 msgid "The login of Klingeldraht may not change these settings. Log in at the router for this. The password is not saved, and it is forgotten after ten minutes."
 msgstr "Diese Einstellungen darf der Zugang von Klingeldraht nicht ändern. Melde dich dafür an der Box an. Das Kennwort wird nicht gespeichert und nach zehn Minuten vergessen."
 
-#: crates/app/src/config.rs:817
+#: crates/app/src/config.rs:822
 msgid "Unlock System"
 msgstr "System entsperren"
 
-#: crates/app/src/config.rs:918 crates/app/src/config.rs:980
-#: crates/app/src/config.rs:1124 crates/app/src/contacts.rs:319
+#: crates/app/src/config.rs:923 crates/app/src/config.rs:985
+#: crates/app/src/config.rs:1129 crates/app/src/contacts.rs:319
 msgid "Name"
 msgstr "Name"
 
-#: crates/app/src/config.rs:930
+#: crates/app/src/config.rs:935
 msgid "Unlock “System” first to change the name."
 msgstr "Den Namen kannst du nur ändern, wenn „System“ entsperrt ist."
 
-#: crates/app/src/config.rs:935
+#: crates/app/src/config.rs:940
 msgid "Guests have to enter the new password on their devices."
 msgstr "Gäste müssen ein neues Kennwort auf ihren Geräten eingeben."
 
-#: crates/app/src/config.rs:939 crates/app/src/config.rs:1012
-#: crates/app/src/config.rs:1050 crates/app/src/config.rs:1094
+#: crates/app/src/config.rs:944 crates/app/src/config.rs:1017
+#: crates/app/src/config.rs:1055 crates/app/src/config.rs:1099
 #: crates/app/src/contacts.rs:332
 msgid "Save"
 msgstr "Speichern"
 
-#: crates/app/src/config.rs:943
+#: crates/app/src/config.rs:948
 msgid "The name needs 1 to 32 characters."
 msgstr "Der Name braucht 1 bis 32 Zeichen."
 
-#: crates/app/src/config.rs:949
+#: crates/app/src/config.rs:954
 msgid "The password needs 8 to 63 characters, without umlauts and the like."
 msgstr "Das Kennwort braucht 8 bis 63 Zeichen, ohne Umlaute und Ähnliches."
 
-#: crates/app/src/config.rs:968
+#: crates/app/src/config.rs:973
 msgid "Guest access saved"
 msgstr "Gastzugang gespeichert"
 
-#: crates/app/src/config.rs:982
+#: crates/app/src/config.rs:987
 msgid "Rename Device"
 msgstr "Gerät umbenennen"
 
-#: crates/app/src/config.rs:983
+#: crates/app/src/config.rs:988
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: crates/app/src/config.rs:990
+#: crates/app/src/config.rs:995
 msgid "The name needs 1 to 64 characters."
 msgstr "Der Name braucht 1 bis 64 Zeichen."
 
-#: crates/app/src/config.rs:997
+#: crates/app/src/config.rs:1002
 msgid "Device renamed"
 msgstr "Gerät umbenannt"
 
-#: crates/app/src/config.rs:1007
+#: crates/app/src/config.rs:1012
 msgid "First Server"
 msgstr "Erster Server"
 
-#: crates/app/src/config.rs:1008
+#: crates/app/src/config.rs:1013
 msgid "Second Server"
 msgstr "Zweiter Server"
 
-#: crates/app/src/config.rs:1014
+#: crates/app/src/config.rs:1019
 msgid "The router sets its clock by them."
 msgstr "Danach stellt die Box ihre Uhr."
 
-#: crates/app/src/config.rs:1026
+#: crates/app/src/config.rs:1031
 msgid "Enter a server name, for example ntp.example.org."
 msgstr "Gib einen Servernamen ein, zum Beispiel ntp.example.org."
 
-#: crates/app/src/config.rs:1029
+#: crates/app/src/config.rs:1034
 msgid "Time servers saved"
 msgstr "Zeitserver gespeichert"
 
-#: crates/app/src/config.rs:1037
+#: crates/app/src/config.rs:1042
 msgid "Assign Addresses"
 msgstr "Adressen vergeben"
 
-#: crates/app/src/config.rs:1038
+#: crates/app/src/config.rs:1043
 msgid "Without this, every device needs a fixed address"
 msgstr "Sonst braucht jedes Gerät eine feste Adresse"
 
-#: crates/app/src/config.rs:1041
+#: crates/app/src/config.rs:1046
 msgid "First Address"
 msgstr "Erste Adresse"
 
-#: crates/app/src/config.rs:1042
+#: crates/app/src/config.rs:1047
 msgid "Last Address"
 msgstr "Letzte Adresse"
 
-#: crates/app/src/config.rs:1052
+#: crates/app/src/config.rs:1057
 msgid "The router assigns addresses to devices in the home network (DHCP)."
 msgstr "Die Box gibt den Geräten im Heimnetz ihre Adressen (DHCP)."
 
-#: crates/app/src/config.rs:1058
+#: crates/app/src/config.rs:1063
 msgid "Enter addresses like 192.168.178.20."
 msgstr "Gib Adressen wie 192.168.178.20 ein."
 
-#: crates/app/src/config.rs:1069
+#: crates/app/src/config.rs:1074
 msgid "The addresses are not in the home network."
 msgstr "Die Adressen liegen nicht im Heimnetz."
 
-#: crates/app/src/config.rs:1070
+#: crates/app/src/config.rs:1075
 msgid "The first address comes after the last one."
 msgstr "Die erste Adresse liegt hinter der letzten."
 
-#: crates/app/src/config.rs:1071
+#: crates/app/src/config.rs:1076
 msgid "The address of the router lies in this range."
 msgstr "In diesem Bereich liegt die Adresse der Box."
 
-#: crates/app/src/config.rs:1076
+#: crates/app/src/config.rs:1081
 msgid "Home network saved"
 msgstr "Heimnetz gespeichert"
 
-#: crates/app/src/config.rs:1090
+#: crates/app/src/config.rs:1095
 msgid "For file managers"
 msgstr "Für Dateimanager"
 
-#: crates/app/src/config.rs:1091
+#: crates/app/src/config.rs:1096
 msgid "For FTP programs"
 msgstr "Für FTP-Programme"
 
-#: crates/app/src/config.rs:1096
+#: crates/app/src/config.rs:1101
 msgid "Devices in the home network reach the storage of the router this way."
 msgstr "So erreichen Geräte im Heimnetz den Speicher der Box."
 
-#: crates/app/src/config.rs:1105
+#: crates/app/src/config.rs:1110
 msgid "Network storage saved"
 msgstr "Speicher im Netz gespeichert"
 
-#: crates/app/src/config.rs:1126 crates/app/src/device.rs:158
+#: crates/app/src/config.rs:1131 crates/app/src/device.rs:158
 #: crates/app/src/device.rs:175
 msgid "Device"
 msgstr "Gerät"
 
-#: crates/app/src/config.rs:1130
+#: crates/app/src/config.rs:1135
 msgid "Protocol"
 msgstr "Protokoll"
 
-#: crates/app/src/config.rs:1133
+#: crates/app/src/config.rs:1138
 msgid "Port on the Internet"
 msgstr "Port im Internet"
 
-#: crates/app/src/config.rs:1134
+#: crates/app/src/config.rs:1139
 msgid "Port on the Device"
 msgstr "Port am Gerät"
 
-#: crates/app/src/config.rs:1139
+#: crates/app/src/config.rs:1144
 msgid "New Port Forwarding"
 msgstr "Neue Portfreigabe"
 
-#: crates/app/src/config.rs:1140
+#: crates/app/src/config.rs:1145
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: crates/app/src/config.rs:1144
+#: crates/app/src/config.rs:1149
 msgid "Anyone on the internet can then reach this port of the device. Only open what is protected and kept up to date."
 msgstr "Jeder im Internet erreicht dann diesen Port des Geräts. Gib nur frei, was geschützt ist und Updates bekommt."
 
-#: crates/app/src/config.rs:1163
+#: crates/app/src/config.rs:1168
 msgid "Choose a device."
 msgstr "Wähle ein Gerät."
 
-#: crates/app/src/config.rs:1167 crates/app/src/contacts.rs:340
+#: crates/app/src/config.rs:1172 crates/app/src/contacts.rs:340
 msgid "Enter a name."
 msgstr "Gib einen Namen ein."
 
-#: crates/app/src/config.rs:1171 crates/app/src/config.rs:1181
+#: crates/app/src/config.rs:1176 crates/app/src/config.rs:1186
 msgid "Enter a port from 1 to 65535."
 msgstr "Gib einen Port von 1 bis 65535 ein."
 
-#: crates/app/src/config.rs:1193
+#: crates/app/src/config.rs:1198
 msgid "This port is already forwarded."
 msgstr "Dieser Port ist schon freigegeben."
 
-#: crates/app/src/config.rs:1205
+#: crates/app/src/config.rs:1210
 msgid "Port forwarding added"
 msgstr "Portfreigabe hinzugefügt"
 
-#: crates/app/src/config.rs:1219
+#: crates/app/src/config.rs:1224
 msgid "Password for the File"
 msgstr "Kennwort für die Datei"
 
-#: crates/app/src/config.rs:1219
+#: crates/app/src/config.rs:1224
 msgid "Repeat Password"
 msgstr "Kennwort wiederholen"
 
-#: crates/app/src/config.rs:1221
+#: crates/app/src/config.rs:1226
 msgid "Backup"
 msgstr "Sicherung"
 
-#: crates/app/src/config.rs:1222 crates/app/src/fax.rs:357
+#: crates/app/src/config.rs:1227 crates/app/src/fax.rs:357
+#: crates/app/src/notify.rs:52
 msgid "Save…"
 msgstr "Speichern …"
 
-#: crates/app/src/config.rs:1225
+#: crates/app/src/config.rs:1230
 msgid "The file holds all settings, with the passwords in it. You need this password to restore it, in the interface of the router."
 msgstr "Die Datei enthält alle Einstellungen samt Kennwörtern. Zum Wiederherstellen in der Oberfläche der Box brauchst du dieses Kennwort."
 
-#: crates/app/src/config.rs:1234
+#: crates/app/src/config.rs:1239
 msgid "Enter a password."
 msgstr "Gib ein Kennwort ein."
 
-#: crates/app/src/config.rs:1238
+#: crates/app/src/config.rs:1243
 msgid "The passwords differ."
 msgstr "Die Kennwörter sind verschieden."
 
-#: crates/app/src/config.rs:1243
+#: crates/app/src/config.rs:1248
 msgid "Back Up Settings"
 msgstr "Einstellungen sichern"
 
-#: crates/app/src/config.rs:1267 crates/app/src/config.rs:1304
+#: crates/app/src/config.rs:1272 crates/app/src/config.rs:1309
 msgid "Settings backed up"
 msgstr "Einstellungen gesichert"
 
@@ -880,8 +861,8 @@ msgstr "Geschäftlich"
 msgid "Internal"
 msgstr "Intern"
 
-#: crates/app/src/contacts.rs:151 crates/app/src/preferences.rs:160
-#: crates/app/src/shell.rs:80
+#: crates/app/src/contacts.rs:151 crates/app/src/preferences.rs:97
+#: crates/app/src/shell.rs:82
 msgid "Fax"
 msgstr "Fax"
 
@@ -1125,7 +1106,7 @@ msgstr "Ticket"
 msgid "The code gives 45 more minutes. It works once and is entered on the page that shows up in the browser when the time is over."
 msgstr "Der Code schaltet 45 Minuten zusätzlich frei. Er gilt einmal und wird auf der Seite eingegeben, die nach Ablauf der Zeit im Browser erscheint."
 
-#: crates/app/src/device.rs:647 crates/app/src/rows.rs:170
+#: crates/app/src/device.rs:647 crates/app/src/rows.rs:171
 msgid "Copy"
 msgstr "Kopieren"
 
@@ -1146,7 +1127,7 @@ msgstr "Verwerfen"
 msgid "{} link to {}"
 msgstr "{} zu {}"
 
-#: crates/app/src/devices.rs:103 crates/app/src/home.rs:122
+#: crates/app/src/devices.rs:103 crates/app/src/home.rs:127
 #, rust-format
 msgid "{} connected"
 msgstr "{} verbunden"
@@ -1218,11 +1199,58 @@ msgstr "Signal {}"
 msgid "Update available"
 msgstr "Update verfügbar"
 
+#: crates/app/src/dial.rs:60
+msgid "Rings On"
+msgstr "Es klingelt an"
+
+#: crates/app/src/dial.rs:87
+msgid "The router has no phone for this. It works with cordless phones and those plugged into the router."
+msgstr "Die Box hat kein passendes Telefon. Es geht mit Schnurlostelefonen und solchen, die an der Box angesteckt sind."
+
+#: crates/app/src/dial.rs:166
+msgid "Name or Number"
+msgstr "Name oder Nummer"
+
+#: crates/app/src/dial.rs:168
+msgid "Pick it up to start the call"
+msgstr "Abheben startet den Anruf"
+
+#: crates/app/src/dial.rs:170
+msgid "Dial Number"
+msgstr "Nummer wählen"
+
+#: crates/app/src/dial.rs:171 crates/app/src/dial.rs:286
+#: crates/app/src/rows.rs:115
+msgid "Call"
+msgstr "Anrufen"
+
+#: crates/app/src/dial.rs:239
+msgid "Enter a number or pick one from the phone book."
+msgstr "Gib eine Nummer ein oder wähle eine aus dem Telefonbuch."
+
+#: crates/app/src/dial.rs:242
+msgid "Choose the phone that rings."
+msgstr "Wähle das Telefon, an dem es klingelt."
+
+#: crates/app/src/dial.rs:253 crates/app/src/dial.rs:289
+msgid "Pick up the phone"
+msgstr "Nimm das Telefon ab"
+
+#: crates/app/src/dial.rs:271
+#, rust-format
+msgid "“{}” rings. When you pick up, the router dials {}."
+msgstr "„{}“ klingelt. Nimmst du ab, wählt die Box {}."
+
+#: crates/app/src/dial.rs:277
+#, rust-format
+msgid "Call {}?"
+msgstr "{} anrufen?"
+
 #: crates/app/src/fax.rs:29
 msgid "Dialling…"
 msgstr "Wählt …"
 
-#: crates/app/src/fax.rs:30 crates/app/src/home.rs:138
+#: crates/app/src/fax.rs:30 crates/app/src/home.rs:147
 #: crates/app/src/setup.rs:282
 msgid "Connecting…"
 msgstr "Verbindet …"
@@ -1233,7 +1261,8 @@ msgid "Page {} of {}"
 msgstr "Seite {} von {}"
 
 #: crates/app/src/fax.rs:60 crates/app/src/messages.rs:126
-#: crates/app/src/notify.rs:19 crates/app/src/rows.rs:192
+#: crates/app/src/notify.rs:19 crates/app/src/notify.rs:102
+#: crates/app/src/rows.rs:234 crates/app/src/talks.rs:115
 msgid "Withheld number"
 msgstr "Unterdrückte Nummer"
 
@@ -1337,7 +1366,7 @@ msgstr "Öffnen mit …"
 msgid "Fax saved"
 msgstr "Fax gespeichert"
 
-#: crates/app/src/fax.rs:517 crates/app/src/preferences.rs:169
+#: crates/app/src/fax.rs:517 crates/app/src/preferences.rs:195
 #: crates/app/src/setup.rs:300
 #, rust-format
 msgid "Not saved: {}"
@@ -1348,7 +1377,7 @@ msgid "Call Back"
 msgstr "Zurückrufen"
 
 #: crates/app/src/fax.rs:545 crates/app/src/messages.rs:168
-#: crates/app/src/notify.rs:37 crates/app/src/rows.rs:124
+#: crates/app/src/notify.rs:45 crates/app/src/rows.rs:124
 msgid "Copy Number"
 msgstr "Nummer kopieren"
 
@@ -1377,7 +1406,7 @@ msgstr "An"
 msgid "From"
 msgstr "Von"
 
-#: crates/app/src/fax_send.rs:215 crates/app/src/preferences.rs:125
+#: crates/app/src/fax_send.rs:215 crates/app/src/preferences.rs:151
 msgid "Sender Name"
 msgstr "Absendername"
 
@@ -1385,11 +1414,11 @@ msgstr "Absendername"
 msgid "The fax leaves on one of your numbers and comes back on the other. It is a normal phone call and may cost money."
 msgstr "Das Fax geht über eine deiner Nummern hinaus und kommt auf der anderen wieder an. Das ist ein normaler Anruf und kann etwas kosten."
 
-#: crates/app/src/fax_send.rs:229 crates/app/src/preferences.rs:152
+#: crates/app/src/fax_send.rs:229 crates/app/src/preferences.rs:178
 msgid "Fine Resolution"
 msgstr "Feine Auflösung"
 
-#: crates/app/src/fax_send.rs:230 crates/app/src/preferences.rs:153
+#: crates/app/src/fax_send.rs:230 crates/app/src/preferences.rs:179
 msgid "Easier to read, takes longer"
 msgstr "Besser lesbar, dauert länger"
 
@@ -1405,7 +1434,7 @@ msgstr "Fax senden"
 msgid "Name or number"
 msgstr "Name oder Nummer"
 
-#: crates/app/src/fax_send.rs:458 crates/app/src/shell.rs:83
+#: crates/app/src/fax_send.rs:458 crates/app/src/shell.rs:85
 msgid "Phone Book"
 msgstr "Telefonbuch"
 
@@ -1433,67 +1462,67 @@ msgstr "Box wird geprüft …"
 msgid "Test Page"
 msgstr "Testseite"
 
-#: crates/app/src/home.rs:42 crates/app/src/home.rs:132
+#: crates/app/src/home.rs:44 crates/app/src/home.rs:141
 msgid "Router"
 msgstr "Router"
 
-#: crates/app/src/home.rs:46 crates/app/src/setup.rs:366
+#: crates/app/src/home.rs:48 crates/app/src/setup.rs:366
 msgid "Call Notifications"
 msgstr "Anrufmeldungen"
 
-#: crates/app/src/home.rs:55
+#: crates/app/src/home.rs:57
 msgid "Latest Calls"
 msgstr "Letzte Anrufe"
 
-#: crates/app/src/home.rs:73 crates/app/src/shell.rs:90
+#: crates/app/src/home.rs:75 crates/app/src/shell.rs:92
 msgid "Internet"
 msgstr "Internet"
 
-#: crates/app/src/home.rs:76 crates/app/src/shell.rs:86
+#: crates/app/src/home.rs:78 crates/app/src/shell.rs:88
 msgid "Devices"
 msgstr "Geräte"
 
-#: crates/app/src/home.rs:117 crates/app/src/home.rs:125
+#: crates/app/src/home.rs:122 crates/app/src/home.rs:130
 msgid "Not known"
 msgstr "Nicht bekannt"
 
-#: crates/app/src/home.rs:137
+#: crates/app/src/home.rs:146
 msgid "Paused until the login works again"
 msgstr "Pausiert, bis die Anmeldung wieder klappt"
 
-#: crates/app/src/home.rs:139
+#: crates/app/src/home.rs:148
 msgid "Waiting for calls"
 msgstr "Wartet auf Anrufe"
 
-#: crates/app/src/home.rs:140
+#: crates/app/src/home.rs:149
 msgid "The call monitor of the router is off"
 msgstr "Der Anrufmonitor der Box ist aus"
 
-#: crates/app/src/home.rs:141 crates/app/src/setup.rs:386
+#: crates/app/src/home.rs:150 crates/app/src/setup.rs:386
 msgid "The router cannot be reached"
 msgstr "Die Box ist nicht erreichbar"
 
-#: crates/app/src/home.rs:148
+#: crates/app/src/home.rs:157
 msgid "The router no longer accepts the login of Klingeldraht."
 msgstr "Die Box nimmt den Zugang von Klingeldraht nicht mehr an."
 
-#: crates/app/src/home.rs:153
+#: crates/app/src/home.rs:162
 msgid "Set Up Again"
 msgstr "Neu einrichten"
 
-#: crates/app/src/home.rs:157
+#: crates/app/src/home.rs:166
 msgid "Calls are not reported, the call monitor of the router is off."
 msgstr "Anrufe werden nicht gemeldet, der Anrufmonitor der Box ist aus."
 
-#: crates/app/src/home.rs:159
+#: crates/app/src/home.rs:168
 msgid "Switch On…"
 msgstr "Einschalten …"
 
-#: crates/app/src/home.rs:180
+#: crates/app/src/home.rs:189
 msgid "No calls yet"
 msgstr "Noch keine Anrufe"
 
-#: crates/app/src/home.rs:204
+#: crates/app/src/home.rs:213
 msgid "Show All"
 msgstr "Alle anzeigen"
 
@@ -1586,7 +1615,7 @@ msgstr "Upload {}"
 msgid "Last {} seconds, upper edge {}"
 msgstr "Letzte {} Sekunden, oberer Rand {}"
 
-#: crates/app/src/main.rs:43
+#: crates/app/src/main.rs:46
 msgid "Report calls without opening a window"
 msgstr "Anrufe melden, ohne ein Fenster zu öffnen"
 
@@ -1627,126 +1656,163 @@ msgstr "Nicht abspielbar"
 msgid "Pause"
 msgstr "Pause"
 
-#: crates/app/src/notify.rs:30
+#: crates/app/src/notify.rs:35
+msgid "Not in the phone book"
+msgstr "Nicht im Telefonbuch"
+
+#: crates/app/src/notify.rs:38
 #, rust-format
 msgid "on {}"
 msgstr "auf {}"
 
-#: crates/app/src/notify.rs:47
+#: crates/app/src/notify.rs:57
+msgid "Block…"
+msgstr "Sperren …"
+
+#: crates/app/src/notify.rs:67
 #, rust-format
 msgid "{} is calling"
 msgstr "{} ruft an"
 
-#: crates/app/src/notify.rs:62
+#: crates/app/src/notify.rs:83 crates/app/src/notify.rs:107
 #, rust-format
 msgid "Missed call from {}"
 msgstr "Verpasster Anruf: {}"
 
-#: crates/app/src/notify.rs:80
+#: crates/app/src/notify.rs:122
+#, rust-format
+msgid "{} missed calls"
+msgstr "{} verpasste Anrufe"
+
+#: crates/app/src/notify.rs:149
 msgid "New device in the guest network"
 msgstr "Neues Gerät im Gastnetz"
 
-#: crates/app/src/notify.rs:82
+#: crates/app/src/notify.rs:151
 msgid "New device in the home network"
 msgstr "Neues Gerät im Heimnetz"
 
-#: crates/app/src/notify.rs:90
+#: crates/app/src/notify.rs:159
 msgid "Show"
 msgstr "Anzeigen"
 
-#: crates/app/src/notify.rs:98
+#: crates/app/src/notify.rs:167
 msgid "Block Internet"
 msgstr "Internet sperren"
 
-#: crates/app/src/notify.rs:109
+#: crates/app/src/notify.rs:178
 #, rust-format
 msgid "{} new devices in the home network"
 msgstr "{} neue Geräte im Heimnetz"
 
-#: crates/app/src/notify.rs:121
+#: crates/app/src/notify.rs:190
 #, rust-format
 msgid "Internet blocked for {}"
 msgstr "Internet gesperrt für {}"
 
-#: crates/app/src/notify.rs:122
+#: crates/app/src/notify.rs:191
 #, rust-format
 msgid "Internet not blocked for {}"
 msgstr "Internet nicht gesperrt für {}"
 
-#: crates/app/src/notify.rs:143
+#: crates/app/src/notify.rs:212
 #, rust-format
 msgid "Fax from {}"
 msgstr "Fax von {}"
 
-#: crates/app/src/notify.rs:149
+#: crates/app/src/notify.rs:218
 msgid "The router did not keep it"
 msgstr "Die Box hat es nicht abgelegt"
 
-#: crates/app/src/preferences.rs:21
-msgid "General"
-msgstr "Allgemein"
-
-#: crates/app/src/preferences.rs:25
+#: crates/app/src/preferences.rs:28
 msgid "Notifications"
 msgstr "Benachrichtigungen"
 
-#: crates/app/src/preferences.rs:40
+#: crates/app/src/preferences.rs:43
 msgid "Incoming Calls"
 msgstr "Eingehende Anrufe"
 
-#: crates/app/src/preferences.rs:41
+#: crates/app/src/preferences.rs:44
 msgid "Missed Calls"
 msgstr "Verpasste Anrufe"
 
-#: crates/app/src/preferences.rs:42
+#: crates/app/src/preferences.rs:45
 msgid "Received Faxes"
 msgstr "Empfangene Faxe"
 
-#: crates/app/src/preferences.rs:43
+#: crates/app/src/preferences.rs:46
 msgid "New Devices in the Home Network"
 msgstr "Neue Geräte im Heimnetz"
 
-#: crates/app/src/preferences.rs:56
+#: crates/app/src/preferences.rs:59
 msgid "Printer “Klingeldraht Fax”"
 msgstr "Drucker „Klingeldraht Fax“"
 
-#: crates/app/src/preferences.rs:59
+#: crates/app/src/preferences.rs:62
 msgid "Test Fax"
 msgstr "Testfax"
 
-#: crates/app/src/preferences.rs:62
+#: crates/app/src/preferences.rs:65
 msgid "Send…"
 msgstr "Senden …"
 
-#: crates/app/src/preferences.rs:77 crates/app/src/shell.rs:127
+#: crates/app/src/preferences.rs:74
+msgid "Calling"
+msgstr "Anrufen"
+
+#: crates/app/src/preferences.rs:75
+msgid "When you call someone from the app"
+msgstr "Wenn du aus der App anrufst"
+
+#: crates/app/src/preferences.rs:92
+msgid "General"
+msgstr "Allgemein"
+
+#: crates/app/src/preferences.rs:96
+msgid "Phone"
+msgstr "Telefon"
+
+#: crates/app/src/preferences.rs:100 crates/app/src/shell.rs:132
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: crates/app/src/preferences.rs:99
+#: crates/app/src/preferences.rs:125
 msgid "Pick it in the print dialog of any program"
 msgstr "Du findest ihn im Druckdialog jedes Programms"
 
-#: crates/app/src/preferences.rs:101
+#: crates/app/src/preferences.rs:127
 msgid "Lets every program send a fax by printing"
 msgstr "Damit faxt jedes Programm, das drucken kann"
 
-#: crates/app/src/preferences.rs:104
+#: crates/app/src/preferences.rs:130
 msgid "Remove…"
 msgstr "Entfernen …"
 
-#: crates/app/src/preferences.rs:104
+#: crates/app/src/preferences.rs:130
 msgid "Set Up…"
 msgstr "Einrichten …"
 
-#: crates/app/src/preferences.rs:134
+#: crates/app/src/preferences.rs:160
 msgid "Send From"
 msgstr "Senden von"
 
-#: crates/app/src/preferences.rs:176
+#: crates/app/src/preferences.rs:186
+msgid "Sending"
+msgstr "Senden"
+
+#: crates/app/src/preferences.rs:201
+msgid "Pause Music"
+msgstr "Musik anhalten"
+
+#: crates/app/src/preferences.rs:202
+msgid "While somebody is on the phone"
+msgstr "Solange jemand telefoniert"
+
+#: crates/app/src/preferences.rs:218
 msgid "Run in Background"
 msgstr "Im Hintergrund laufen"
 
-#: crates/app/src/preferences.rs:178
+#: crates/app/src/preferences.rs:220
 msgid "Reports calls without a window and starts when you log in"
 msgstr "Meldet Anrufe ohne Fenster, startet beim Anmelden"
 
@@ -1774,24 +1840,32 @@ msgstr "Nummer sperren …"
 msgid "More"
 msgstr "Mehr"
 
-#: crates/app/src/rows.rs:183
+#: crates/app/src/rows.rs:194 crates/app/src/rows.rs:214
+msgid "Show Password"
+msgstr "Kennwort anzeigen"
+
+#: crates/app/src/rows.rs:212
+msgid "Hide Password"
+msgstr "Kennwort verbergen"
+
+#: crates/app/src/rows.rs:225
 msgid "Rejected"
 msgstr "Abgewiesen"
 
-#: crates/app/src/rows.rs:185
+#: crates/app/src/rows.rs:227
 msgid "Answering machine"
 msgstr "Anrufbeantworter"
 
-#: crates/app/src/rows.rs:198
+#: crates/app/src/rows.rs:240
 #, rust-format
 msgid "{} min"
 msgstr "{} Min."
 
-#: crates/app/src/rows.rs:230
+#: crates/app/src/rows.rs:272
 msgid "Today"
 msgstr "Heute"
 
-#: crates/app/src/rows.rs:231
+#: crates/app/src/rows.rs:273
 msgid "Yesterday"
 msgstr "Gestern"
 
@@ -1879,37 +1953,58 @@ msgstr "Fertig"
 msgid "Set Up Later"
 msgstr "Später einrichten"
 
-#: crates/app/src/shell.rs:73 crates/app/src/shell.rs:145
+#: crates/app/src/shell.rs:75 crates/app/src/shell.rs:150
 msgid "Overview"
 msgstr "Übersicht"
 
-#: crates/app/src/shell.rs:74
+#: crates/app/src/shell.rs:76
 msgid "Calls"
 msgstr "Anrufe"
 
-#: crates/app/src/shell.rs:95
+#: crates/app/src/shell.rs:97
 msgid "Router Settings"
 msgstr "Box-Einstellungen"
 
-#: crates/app/src/shell.rs:124
+#: crates/app/src/shell.rs:129
 msgid "Refresh"
 msgstr "Aktualisieren"
 
-#: crates/app/src/shell.rs:128
+#: crates/app/src/shell.rs:133
 msgid "Disconnect from Router…"
 msgstr "Verbindung zur Box trennen …"
 
-#: crates/app/src/shell.rs:129
+#: crates/app/src/shell.rs:134
 msgid "About Klingeldraht"
 msgstr "Info zu Klingeldraht"
 
-#: crates/app/src/shell.rs:130
+#: crates/app/src/shell.rs:135
 msgid "Quit"
 msgstr "Beenden"
 
-#: crates/app/src/shell.rs:136
+#: crates/app/src/shell.rs:141
 msgid "Main Menu"
 msgstr "Hauptmenü"
+
+#: crates/app/src/talks.rs:43
+msgid "Hang Up"
+msgstr "Auflegen"
+
+#: crates/app/src/talks.rs:95
+#, rust-format
+msgid "Pick up “{}”"
+msgstr "Nimm „{}“ ab"
+
+#: crates/app/src/talks.rs:124
+msgid "Dialing…"
+msgstr "Wählt …"
+
+#: crates/app/src/talks.rs:133
+msgid "Current Calls"
+msgstr "Laufende Gespräche"
+
+#: crates/app/src/talks.rs:135
+msgid "Current Call"
+msgstr "Laufendes Gespräch"
 
 #: crates/app/src/text.rs:39
 msgid "The router cannot be reached."
@@ -2099,6 +2194,12 @@ msgstr "5 GHz"
 #: crates/app/src/wifi.rs:419
 msgid "6 GHz"
 msgstr "6 GHz"
+
+#~ msgid "Dialling Help Is Off"
+#~ msgstr "Wählhilfe ist aus"
+
+#~ msgid "The router can only call for you when a phone is chosen for the dialling help. You find it in the interface of the router, with the calls."
+#~ msgstr "Die Box kann nur für dich wählen, wenn ein Telefon für die Wählhilfe festgelegt ist. Du findest sie in der Oberfläche der Box bei den Anrufen."
 
 #~ msgid "Copy MAC Address"
 #~ msgstr "MAC-Adresse kopieren"

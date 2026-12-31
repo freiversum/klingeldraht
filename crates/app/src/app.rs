@@ -18,14 +18,17 @@ use klingeldraht_core::internet::{self, Carrier, Internet, Line, Rates, Update};
 use klingeldraht_core::known::Known;
 use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::messages::Message;
+use klingeldraht_core::missed::Missed;
 use klingeldraht_core::phonebook::Contact;
-use klingeldraht_core::service::{self, Command, Data, Monitor, Notice};
+use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Talk};
 use klingeldraht_core::wlan::Network;
 use klingeldraht_core::{Access, Endpoint, Error, Router};
 use klingeldraht_fax::Progress;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::dial::{self, Dialing};
 use crate::fax_send::{self, Draft, News, Order, Preset};
+use crate::music::Music;
 use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
 use crate::text::{self, fill, t};
@@ -91,6 +94,9 @@ pub struct Home {
     pub line: Option<Line>,
 }
 
+/// Nobody lets the own phone ring longer than this.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(90);
+
 /// Until an installation has surely finished.
 const UPDATE_DELAY: Duration = Duration::from_secs(3);
 
@@ -144,6 +150,12 @@ pub struct State {
     pub capi: Option<bool>,
     pub internet: Option<Internet>,
     pub internet_failed: bool,
+    /// Calls going on in the home.
+    pub talks: Vec<Talk>,
+    /// The phone rings to dial this.
+    pub dialing: Option<Dialing>,
+    /// The connection of the call dialled from here.
+    pub dialed: Option<u32>,
     /// With the time they came in.
     pub rates: VecDeque<(Instant, Rates)>,
 }
@@ -185,6 +197,9 @@ pub struct App {
     /// What to run after the end, to go on as the updated program.
     successor: RefCell<Option<Program>>,
     faxes: RefCell<Archive>,
+    missed: RefCell<Missed>,
+    music: Rc<Music>,
+    dial_turn: Cell<u32>,
     /// Faxes that were reported since the start.
     reported: RefCell<HashSet<u32>>,
     sending: RefCell<Option<Sending>>,
@@ -226,6 +241,9 @@ impl App {
             program: RefCell::default(),
             successor: RefCell::default(),
             faxes: RefCell::new(Archive::open(&glib::user_data_dir().join("klingeldraht"))),
+            missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
+            music: Rc::default(),
+            dial_turn: Cell::default(),
             reported: RefCell::default(),
             sending: RefCell::default(),
             preferences: RefCell::default(),
@@ -489,6 +507,7 @@ impl App {
         if position == Some(shell::SETTINGS) {
             self.load_config();
         }
+        self.look_at_calls();
         // On every page, so the curve is there when the page is opened.
         if position.is_none() {
             self.lock();
@@ -646,6 +665,9 @@ impl App {
         }
         if !settings::notify().devices {
             // Switched on again, what has joined meanwhile is no news.
+            if let Err(e) = self.missed.borrow_mut().reset() {
+                eprintln!("klingeldraht: missed calls: {e}");
+            }
             if let Err(e) = self.known.borrow_mut().reset() {
                 eprintln!("klingeldraht: known devices: {e}");
             }
@@ -1371,9 +1393,14 @@ impl App {
 
     fn notice(&self, notice: Notice) {
         let mut lists = false;
+        if let Notice::Talks(talks) = notice {
+            return self.set_talks(talks);
+        }
         {
             let mut state = self.state.borrow_mut();
+            let known = state.data.is_some();
             match notice {
+                Notice::Talks(_) => {}
                 Notice::Monitor(monitor) => {
                     // The end of a call can get lost with the connection.
                     self.ringing.borrow_mut().clear();
@@ -1382,7 +1409,7 @@ impl App {
                 Notice::Ringing(call) => {
                     self.ringing.borrow_mut().insert(call.connection);
                     if settings::notify().calls {
-                        notify::ringing(&self.application, &call);
+                        notify::ringing(&self.application, &call, known);
                     }
                 }
                 Notice::Ended(call) => {
@@ -1390,8 +1417,12 @@ impl App {
                     notify::ended(&self.application, &call);
                 }
                 Notice::Unclear(unclear) => self.unclear.set(unclear),
-                Notice::Missed(call) if !settings::notify().missed => drop(call),
-                Notice::Missed(call) => notify::missed(&self.application, &call),
+                Notice::Missed(call) => {
+                    self.missed.borrow_mut().reported(call.number.as_deref());
+                    if settings::notify().missed {
+                        notify::missed(&self.application, &call, known);
+                    }
+                }
                 Notice::Loaded(data) => {
                     lists = state.data.as_ref() != Some(&data);
                     state.data = Some(data);
@@ -1405,6 +1436,7 @@ impl App {
         }
         if lists {
             self.report_faxes();
+            self.report_missed();
         }
         self.refresh(lists);
     }
@@ -1439,10 +1471,16 @@ impl App {
         let state = self.state.borrow();
         if let Some(window) = &*self.window.borrow() {
             window.shell.update(&state, lists);
+            window.shell.update_talks(&state);
             if lists {
                 window.shell.update_faxes(&state, &self.faxes.borrow());
             }
         }
+        drop(state);
+        if lists {
+            self.look_at_calls();
+        }
+        let state = self.state.borrow();
         self.refresh_test_fax();
         if let Some(callback) = &*self.on_monitor.borrow() {
             callback(state.monitor);
@@ -1509,6 +1547,10 @@ impl App {
         ));
         narrow.add_setter(&shell.split, "collapsed", Some(&true.to_value()));
         window.add_breakpoint(narrow);
+        window.connect_is_active_notify({
+            let app = self.clone();
+            move |_| app.look_at_calls()
+        });
         window.connect_close_request({
             let app = self.clone();
             move |window| {
@@ -1620,6 +1662,8 @@ impl App {
             entry("new-fax", None, |app, _| app.compose(fax_send::pick)),
             entry("preferences", None, |app, _| app.open_preferences()),
             entry("add-contact", Some("s"), |app, target| {
+                // Also a button of the notification.
+                app.show();
                 if let Some(number) = target.and_then(glib::Variant::get::<String>) {
                     contacts::add(app, &number);
                 }
@@ -1735,10 +1779,17 @@ impl App {
             }),
             entry("dial", Some("(ss)"), |app, target| {
                 if let Some((number, name)) = target.and_then(glib::Variant::get) {
-                    app.dial(number, name);
+                    dial::ask(app, number, name);
                 }
             }),
+            entry("dial-number", None, |app, _| dial::open(app, "", None)),
+            entry("hang-up", None, |app, _| app.hang_up()),
+            entry("show-calls", None, |app, _| {
+                app.show();
+                app.open(shell::CALLS);
+            }),
             entry("block", Some("(ss)"), |app, target| {
+                app.show();
                 if let Some((number, name)) = target.and_then(glib::Variant::get) {
                     app.block(number, name);
                 }
@@ -1959,41 +2010,139 @@ impl App {
         );
     }
 
-    /// Asks first: a phone somewhere in the home starts to ring.
-    fn dial(self: &Rc<Self>, number: String, name: String) {
+    /// Lets the phone ring that dials the number. `change`: it is another one
+    /// than before.
+    pub fn place_call(
+        self: &Rc<Self>,
+        call: Dialing,
+        change: bool,
+        done: impl FnOnce(&Rc<Self>, Result<(), Error>) + 'static,
+    ) {
+        let (phone, number) = (call.phone.clone(), call.number.clone());
         self.request(
-            |router| async move { router.dialling_phone().await },
-            move |app, phone| match phone {
-                Err(e) => app.toast(&text::error(&e)),
-                Ok(None) => app.ask(
-                    &t("Dialling Help Is Off"),
-                    &t("The router can only call for you when a phone is chosen for the dialling help. You find it in the interface of the router, with the calls."),
-                    Some((&t("Open Router"), adw::ResponseAppearance::Suggested)),
-                    {
-                        let app = app.clone();
-                        move || app.open_router("calls")
-                    },
-                ),
-                Ok(Some(phone)) => {
-                    let this = app.clone();
-                    let body = fill(
-                        &fill(&t("“{}” rings. When you pick up, the router dials {}."), &phone),
-                        &number,
-                    );
-                    app.ask(
-                        &fill(&t("Call {}?"), &name),
-                        &body,
-                        Some((&t("Call"), adw::ResponseAppearance::Suggested)),
-                        move || {
-                            let number = number.clone();
-                            this.change(t("Pick up the phone"), move |r| async move {
-                                r.dial(&number).await
-                            });
-                        },
-                    );
+            move |router| async move {
+                if change {
+                    router.set_dialling_phone(&phone).await?;
                 }
+                router.dial(&number).await
+            },
+            move |app, result| {
+                if result.is_ok() {
+                    app.state.borrow_mut().dialing = Some(call);
+                    app.refresh_talks();
+                    let turn = app.dial_turn.get() + 1;
+                    app.dial_turn.set(turn);
+                    let this = app.clone();
+                    glib::timeout_add_local_once(DIAL_TIMEOUT, move || {
+                        if this.dial_turn.get() == turn {
+                            this.state.borrow_mut().dialing = None;
+                            this.refresh_talks();
+                        }
+                    });
+                }
+                done(app, result);
             },
         );
+    }
+
+    fn hang_up(self: &Rc<Self>) {
+        self.request(
+            |router| async move { router.stop_dialling().await },
+            |app, result| match result {
+                // Its end comes from the call monitor.
+                Ok(()) => {
+                    app.state.borrow_mut().dialing = None;
+                    app.picked_up();
+                    app.refresh_talks();
+                }
+                Err(e) => app.toast(&text::error(&e)),
+            },
+        );
+    }
+
+    /// The hint to pick up is out of date.
+    fn picked_up(&self) {
+        if let Some(window) = &*self.window.borrow() {
+            window.toasts.dismiss_all();
+        }
+    }
+
+    fn set_talks(&self, talks: Vec<Talk>) {
+        let dialing = self.state.borrow().dialing.is_some();
+        {
+            let mut state = self.state.borrow_mut();
+            // The phone was picked up.
+            if state.dialing.is_some()
+                && let Some(new) = talks.iter().find(|t| {
+                    t.outgoing && !state.talks.iter().any(|o| o.connection == t.connection)
+                })
+            {
+                state.dialed = Some(new.connection);
+                state.dialing = None;
+            }
+            if !talks.iter().any(|t| Some(t.connection) == state.dialed) {
+                state.dialed = None;
+            }
+            state.talks = talks;
+        }
+        if dialing && self.state.borrow().dialing.is_none() {
+            self.picked_up();
+        }
+        self.follow_music();
+        self.refresh_talks();
+    }
+
+    fn refresh_talks(&self) {
+        if let Some(window) = &*self.window.borrow() {
+            window.shell.update_talks(&self.state.borrow());
+        }
+    }
+
+    pub fn follow_music(&self) {
+        if !self.state.borrow().talks.is_empty() && settings::pause_music() {
+            self.music.pause();
+        } else {
+            self.music.resume();
+        }
+    }
+
+    /// Tells of calls that came while the app was not running.
+    fn report_missed(&self) {
+        {
+            let state = self.state.borrow();
+            let Some(data) = &state.data else {
+                return;
+            };
+            match self.missed.borrow_mut().untold(&data.calls, &data.region) {
+                Ok(calls) if settings::notify().missed => {
+                    notify::missed_before(&self.application, &calls);
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("klingeldraht: missed calls: {e}"),
+            }
+        }
+        self.look_at_calls();
+    }
+
+    /// Missed calls are old once the list was in front of the user.
+    fn look_at_calls(&self) {
+        let window = self.window.borrow();
+        let Some(window) = &*window else {
+            return;
+        };
+        let state = self.state.borrow();
+        let Some(data) = &state.data else {
+            return;
+        };
+        let mut missed = self.missed.borrow_mut();
+        if window.window.is_active() && window.shell.position() == shell::CALLS {
+            match missed.look(&data.calls) {
+                Ok(true) => notify::missed_seen(&self.application),
+                Ok(false) => {}
+                Err(e) => eprintln!("klingeldraht: missed calls: {e}"),
+            }
+        }
+        window.shell.update_missed(missed.count(&data.calls));
     }
 
     fn forget(self: &Rc<Self>) {
@@ -2048,6 +2197,7 @@ impl App {
         self.follow_devices();
         self.unclear.set(false);
         self.ringing.borrow_mut().clear();
+        self.music.resume();
         self.mesh_at.set(None);
         self.state.replace(State::default());
         settings::no_autostart();

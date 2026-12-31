@@ -384,6 +384,18 @@ async fn check(router: &Router) -> Result<bool, Error> {
                     )
                 }),
             );
+            report(
+                "phones",
+                match (router.phones().await, router.dialling_phone().await) {
+                    (Ok(all), Ok(set)) => Ok(format!(
+                        "{}, dialling help on: {}, its phone is one of them: {}",
+                        all.len(),
+                        set.is_some(),
+                        set.is_some_and(|s| all.contains(&s))
+                    )),
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                },
+            );
             let started = std::time::Instant::now();
             report(
                 "mesh",

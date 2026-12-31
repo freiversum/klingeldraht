@@ -248,6 +248,7 @@ mod tests {
             id: 0,
             kind: Kind::Incoming,
             medium: Medium::Voice,
+            port: 0,
             number: Some(number.into()),
             name: Some(name.into()),
             line: None,

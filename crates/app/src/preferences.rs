@@ -6,6 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use crate::app::App;
+use crate::dial::PhoneRow;
 use crate::settings::{self, Fax, Notify};
 use crate::text::{fill, t};
 
@@ -14,11 +15,13 @@ pub struct Preferences {
     printer: adw::ActionRow,
     printer_button: gtk::Button,
     test: adw::ActionRow,
+    /// Waits for its answer.
+    _phone: Rc<PhoneRow>,
 }
 
 impl Preferences {
     pub fn new(app: &Rc<App>) -> Self {
-        let general = adw::PreferencesGroup::builder().title(t("General")).build();
+        let general = adw::PreferencesGroup::new();
         general.add(&background_row(app));
 
         let notify = adw::PreferencesGroup::builder()
@@ -68,22 +71,45 @@ impl Preferences {
         tools.add(&printer);
         tools.add(&test);
 
-        let page = adw::PreferencesPage::new();
-        page.add(&general);
-        page.add(&notify);
-        page.add(&fax(app));
-        page.add(&tools);
+        let calls = adw::PreferencesGroup::builder().title(t("Calling")).build();
+        let phone = PhoneRow::new(app, &t("When you call someone from the app"));
+        phone.save_changes(app);
+        calls.add(&phone.row);
+        calls.add(&music_row(app));
+
+        let page = |title: String, icon: &str, groups: &[&adw::PreferencesGroup]| {
+            let page = adw::PreferencesPage::builder()
+                .title(title)
+                .icon_name(icon)
+                .build();
+            for group in groups {
+                page.add(*group);
+            }
+            page
+        };
+        let pages = [
+            page(
+                t("General"),
+                "preferences-system-symbolic",
+                &[&general, &notify],
+            ),
+            page(t("Phone"), "phone-old-symbolic", &[&calls]),
+            page(t("Fax"), "printer-symbolic", &[&fax(app), &tools]),
+        ];
         let dialog = adw::PreferencesDialog::builder()
             .title(t("Preferences"))
             .content_width(520)
-            .content_height(720)
+            .content_height(560)
             .build();
-        dialog.add(&page);
+        for page in &pages {
+            dialog.add(page);
+        }
         let this = Self {
             dialog,
             printer,
             printer_button,
             test,
+            _phone: phone,
         };
         this.update_printer(settings::fax().printer);
         this
@@ -157,7 +183,7 @@ fn fax(app: &Rc<App>) -> adw::PreferencesGroup {
         let app = app.clone();
         move |row| save(&app, &|f| f.coarse = !row.is_active())
     });
-    let group = adw::PreferencesGroup::builder().title(t("Fax")).build();
+    let group = adw::PreferencesGroup::builder().title(t("Sending")).build();
     group.add(&sender);
     group.add(&from);
     group.add(&fine);
@@ -168,6 +194,22 @@ fn saved(app: &Rc<App>, result: Result<(), String>) {
     if let Err(e) = result {
         app.toast(&fill(&t("Not saved: {}"), &e));
     }
+}
+
+fn music_row(app: &Rc<App>) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder()
+        .title(t("Pause Music"))
+        .subtitle(t("While somebody is on the phone"))
+        .active(settings::pause_music())
+        .build();
+    row.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_pause_music(row.is_active()));
+            app.follow_music();
+        }
+    });
+    row
 }
 
 /// Also part of the setup.

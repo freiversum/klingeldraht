@@ -7,6 +7,7 @@ use adw::prelude::*;
 use klingeldraht_core::service::{self, Monitor};
 
 use crate::app::{App, State};
+use crate::talks::Talks;
 use crate::text::{self, fill, t};
 use crate::wifi::Guest;
 use crate::{internet, messages, rows, setup, shell};
@@ -21,6 +22,7 @@ pub struct Home {
     guest: Guest,
     internet: adw::ActionRow,
     devices: adw::ActionRow,
+    talks: Talks,
     calls: List,
     messages: List,
 }
@@ -80,6 +82,8 @@ impl Home {
         network.add(&internet);
         network.add(&devices);
         network.add(&guest.row);
+        let talks = Talks::new();
+        content.add(&talks.group);
         content.add(&calls.group);
         content.add(&messages.group);
         content.add(&network);
@@ -97,6 +101,7 @@ impl Home {
             guest,
             internet,
             devices,
+            talks,
             calls,
             messages,
         }
@@ -125,6 +130,10 @@ impl Home {
             None if state.home_failed => t("Not known"),
             None => t("Loading…"),
         });
+    }
+
+    pub fn update_talks(&self, state: &State) {
+        self.talks.update(state);
     }
 
     pub fn update(&self, state: &State, lists: bool) {

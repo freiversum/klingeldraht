@@ -21,7 +21,7 @@ async fn main() -> std::io::Result<()> {
     );
     println!("Log in as jonas with {PASSWORD}");
     println!(
-        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, an empty line to hang up. Ctrl+D ends."
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"missed\" and a number for a call nobody heard, an empty line to hang up. Ctrl+D ends."
     );
     let mut lines = BufReader::new(stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -33,6 +33,13 @@ async fn main() -> std::io::Result<()> {
                 0
             }
             "take" => fake.take(10),
+            "pick up" => fake.pick_up(),
+            "answer" => fake.answer(),
+            "end" => fake.hang_up_dialled(),
+            text if text.starts_with("missed ") => {
+                fake.miss(&text[7..]);
+                0
+            }
             "machine" => fake.take(40),
             number => fake.ring(number.trim_start_matches("anonymous")),
         };

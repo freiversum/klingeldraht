@@ -155,25 +155,67 @@ pub fn menu_button(menu: &gio::Menu) -> gtk::MenuButton {
         .build()
 }
 
-/// A name and a value that can be copied.
-pub fn property(name: &str, value: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
+fn plain_property(name: &str, value: &str) -> adw::ActionRow {
+    adw::ActionRow::builder()
         .title(name)
         .subtitle(value)
         .subtitle_selectable(true)
         .css_classes(["property"])
         .use_markup(false)
+        .build()
+}
+
+fn copy_button(value: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name("edit-copy-symbolic")
+        .tooltip_text(t("Copy"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .action_name("app.copy-text")
+        .action_target(&value.to_variant())
+        .build()
+}
+
+/// A name and a value that can be copied.
+pub fn property(name: &str, value: &str) -> adw::ActionRow {
+    let row = plain_property(name, value);
+    row.add_suffix(&copy_button(value));
+    row
+}
+
+/// Like [`property`], but the value can only be read after a click.
+pub fn secret(name: &str, value: &str) -> adw::ActionRow {
+    // Always as many, the length is nobody's business either.
+    const HIDDEN: &str = "••••••••";
+    let row = plain_property(name, HIDDEN);
+    row.set_subtitle_selectable(false);
+    let eye = gtk::ToggleButton::builder()
+        .icon_name("view-reveal-symbolic")
+        .tooltip_text(t("Show Password"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
         .build();
-    row.add_suffix(
-        &gtk::Button::builder()
-            .icon_name("edit-copy-symbolic")
-            .tooltip_text(t("Copy"))
-            .valign(gtk::Align::Center)
-            .css_classes(["flat"])
-            .action_name("app.copy-text")
-            .action_target(&value.to_variant())
-            .build(),
-    );
+    let (weak, copy) = (row.downgrade(), copy_button(value));
+    let value = value.to_owned();
+    eye.connect_toggled(move |eye| {
+        let (shown, Some(row)) = (eye.is_active(), weak.upgrade()) else {
+            return;
+        };
+        row.set_subtitle(if shown { &value } else { HIDDEN });
+        row.set_subtitle_selectable(shown);
+        eye.set_icon_name(if shown {
+            "view-conceal-symbolic"
+        } else {
+            "view-reveal-symbolic"
+        });
+        eye.set_tooltip_text(Some(&if shown {
+            t("Hide Password")
+        } else {
+            t("Show Password")
+        }));
+    });
+    row.add_suffix(&eye);
+    row.add_suffix(&copy);
     row
 }
 

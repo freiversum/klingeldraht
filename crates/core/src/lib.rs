@@ -16,6 +16,7 @@ pub mod internet;
 pub mod known;
 pub mod mesh;
 pub mod messages;
+pub mod missed;
 pub mod monitor;
 pub mod number;
 pub mod phonebook;

@@ -385,10 +385,24 @@ async fn dialling_and_blocking() {
     let router = app(&fake).await.1;
     assert_eq!(
         router.dialling_phone().await.unwrap().as_deref(),
-        Some("Mobilteil 1")
+        Some("DECT: Mobilteil 1")
     );
     router.dial("03023125014").await.unwrap();
     assert_eq!(fake.dialled(), ["03023125014"]);
+
+    let phones = router.phones().await.unwrap();
+    assert_eq!(
+        phones,
+        ["DECT: Mobilteil 1", "DECT: Mobilteil 2", "FON1: Telefon"]
+    );
+    router.set_dialling_phone(&phones[2]).await.unwrap();
+    assert_eq!(fake.dialling_phone(), "FON1: Telefon");
+    assert_eq!(
+        router.dialling_phone().await.unwrap().as_ref(),
+        Some(&phones[2])
+    );
+    assert!(router.set_dialling_phone("FON9: Nobody").await.is_err());
+    router.stop_dialling().await.unwrap();
     assert!(router.blocked().await.unwrap().is_empty());
     router.block("02214710233", "Müller & <Co>").await.unwrap();
     let blocked = router.blocked().await.unwrap();

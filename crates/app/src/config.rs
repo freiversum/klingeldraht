@@ -699,6 +699,11 @@ impl Form {
         })
     }
 
+    /// For forms that grow while they are open.
+    pub fn set_height(&self, height: i32) {
+        self.dialog.set_content_height(height);
+    }
+
     /// `run` gets the form back, to call [`done`](Self::done) with it.
     pub fn open(self: Rc<Self>, app: &Rc<App>, run: impl Fn(&Rc<App>, Rc<Self>) + 'static) {
         app.present(&self.dialog);

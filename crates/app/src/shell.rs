@@ -33,6 +33,7 @@ pub struct Shell {
     pub page: adw::NavigationPage,
     pub split: adw::NavigationSplitView,
     sidebar: adw::Sidebar,
+    missed: gtk::Label,
     unheard: gtk::Label,
     unseen: gtk::Label,
     home: Home,
@@ -67,7 +68,8 @@ impl Shell {
                 .css_classes(["accent", "numeric"])
                 .build()
         };
-        let (unheard, unseen) = (count(), count());
+        let (missed, unheard, unseen) = (count(), count(), count());
+        missed.set_visible(false);
         let stack = gtk::Stack::new();
         for (icon, title, view) in [
             ("user-home-symbolic", t("Overview"), &home.view),
@@ -100,6 +102,9 @@ impl Shell {
                 .icon_name(icon)
                 .title(&title)
                 .build();
+            if icon == "phone-old-symbolic" {
+                item.set_suffix(Some(&missed));
+            }
             if icon == "audio-input-microphone-symbolic" {
                 item.set_suffix(Some(&unheard));
             }
@@ -187,6 +192,7 @@ impl Shell {
             page: adw::NavigationPage::new(&split, "Klingeldraht"),
             split,
             sidebar,
+            missed,
             unheard,
             unseen,
             home,
@@ -203,6 +209,17 @@ impl Shell {
 
     pub fn position(&self) -> u32 {
         self.sidebar.selected()
+    }
+
+    pub fn update_talks(&self, state: &State) {
+        self.home.update_talks(state);
+        self.calls.update_talks(state);
+    }
+
+    /// The missed calls the user has not looked at.
+    pub fn update_missed(&self, count: usize) {
+        self.missed.set_label(&count.to_string());
+        self.missed.set_visible(count > 0);
     }
 
     pub fn update_network(&self, state: &State) {

@@ -25,10 +25,7 @@ impl Known {
     /// Starts over, with the next list as what is known.
     pub fn reset(&mut self) -> io::Result<()> {
         self.devices = None;
-        match std::fs::remove_file(&self.file) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        remove(&self.file)
     }
 
     /// Takes note of the devices. Returns those that joined for the first
@@ -56,18 +53,29 @@ impl Known {
     }
 
     fn save(&self) -> io::Result<()> {
-        use std::os::unix::fs::DirBuilderExt;
-        if let Some(folder) = self.file.parent() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(folder)?;
-        }
-        // Never leaves half a file behind.
-        let part = self.file.with_extension("part");
-        std::fs::write(&part, serde_json::to_vec(&self.devices)?)?;
-        std::fs::rename(part, &self.file)
+        save(&self.file, &self.devices)
     }
+}
+
+pub(crate) fn remove(file: &Path) -> io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn save(file: &Path, content: &impl serde::Serialize) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if let Some(folder) = file.parent() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(folder)?;
+    }
+    // Never leaves half a file behind.
+    let part = file.with_extension("part");
+    std::fs::write(&part, serde_json::to_vec(content)?)?;
+    std::fs::rename(part, file)
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ pub enum Event {
     /// Someone here is dialling.
     Dial {
         connection: u32,
+        extension: u32,
         line: String,
         called: String,
     },
@@ -47,9 +48,10 @@ pub fn parse(line: &str) -> Option<Event> {
             line: fields.next()?.to_owned(),
         },
         "CALL" => {
-            let _extension = fields.next()?;
+            let extension = fields.next()?.parse().ok()?;
             Event::Dial {
                 connection,
+                extension,
                 line: fields.next()?.to_owned(),
                 called: fields.next()?.to_owned(),
             }
@@ -170,6 +172,7 @@ mod tests {
             parse("31.12.26 10:43:00;CALL;2;10;4711;04066969118;SIP0;"),
             Some(Event::Dial {
                 connection: 2,
+                extension: 10,
                 line: "4711".into(),
                 called: "04066969118".into()
             })

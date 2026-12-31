@@ -60,6 +60,10 @@ struct Inner {
     contacts: Mutex<Vec<data::Entry>>,
     blocked: Mutex<Vec<(u32, String, String)>>,
     dialled: Mutex<Vec<String>>,
+    /// The phone of the dialling help, empty if it is off.
+    phone: Mutex<String>,
+    /// Someone here has a call that was dialled.
+    calling: Mutex<bool>,
     guest_network: Mutex<bool>,
     config: Mutex<Config>,
     woken: Mutex<Vec<String>>,
@@ -140,6 +144,8 @@ impl FakeBox {
             contacts: Mutex::new(data::contacts()),
             blocked: Mutex::default(),
             dialled: Mutex::default(),
+            phone: Mutex::new(data::PHONES[0].to_owned()),
+            calling: Mutex::default(),
             guest_network: Mutex::default(),
             config: Mutex::default(),
             woken: Mutex::default(),
@@ -211,6 +217,29 @@ impl FakeBox {
         self.monitor_line("CONNECT", &format!("0;{extension};03023125014;"))
     }
 
+    /// The phone that rings for the dialling help is picked up.
+    pub fn pick_up(&self) -> usize {
+        let Some(number) = self.state.dialled.lock().unwrap().last().cloned() else {
+            return 0;
+        };
+        *self.state.calling.lock().unwrap() = true;
+        self.monitor_line("CALL", &format!("1;10;4711;{number};SIP0;"))
+    }
+
+    /// The other side takes the call.
+    pub fn answer(&self) -> usize {
+        self.monitor_line("CONNECT", "1;10;04066969118;")
+    }
+
+    pub fn hang_up_dialled(&self) -> usize {
+        hang_up_dialled(&self.state)
+    }
+
+    /// Someone calls in vain while nobody listens to the call monitor.
+    pub fn miss(&self, caller: &str) {
+        self.state.missed.lock().unwrap().push(caller.to_owned());
+    }
+
     /// A fax comes in and is kept. As with the real one, the call monitor
     /// tells of no one who takes it and of an early end, and the list has it
     /// only when it is through.
@@ -243,11 +272,7 @@ impl FakeBox {
     }
 
     fn monitor_line(&self, kind: &str, rest: &str) -> usize {
-        let now = chrono::Local::now().format("%d.%m.%y %H:%M:%S");
-        self.state
-            .calls
-            .send(format!("{now};{kind};{rest}\r\n"))
-            .unwrap_or(0)
+        monitor_line(&self.state, kind, rest)
     }
 
     pub fn rejected_logins(&self) -> u32 {
@@ -284,6 +309,10 @@ impl FakeBox {
 
     pub fn woken(&self) -> Vec<String> {
         self.state.woken.lock().unwrap().clone()
+    }
+
+    pub fn dialling_phone(&self) -> String {
+        self.state.phone.lock().unwrap().clone()
     }
 
     pub fn dialled(&self) -> Vec<String> {
@@ -727,7 +756,30 @@ async fn control(
             }
             reply(&[])
         }
-        "X_AVM-DE_DialGetConfig" => reply(&[("NewX_AVM-DE_PhoneName", "Mobilteil 1")]),
+        "X_AVM-DE_DialGetConfig" => reply(&[(
+            "NewX_AVM-DE_PhoneName",
+            state.phone.lock().unwrap().as_str(),
+        )]),
+        "X_AVM-DE_DialSetConfig" => {
+            let phone = argument("NewX_AVM-DE_PhoneName");
+            if !phone.is_empty() && !data::PHONES.contains(&phone) {
+                return fault(402);
+            }
+            phone.clone_into(&mut state.phone.lock().unwrap());
+            reply(&[])
+        }
+        "X_AVM-DE_GetPhonePort" => match argument("NewIndex")
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| data::PHONES.get(i.checked_sub(1)?))
+        {
+            Some(phone) => reply(&[("NewX_AVM-DE_PhoneName", phone)]),
+            None => fault(713),
+        },
+        "X_AVM-DE_DialHangup" => {
+            hang_up_dialled(&state);
+            reply(&[])
+        }
         "X_AVM-DE_DialNumber" => {
             let number = argument("NewX_AVM-DE_PhoneNumber").to_owned();
             state.dialled.lock().unwrap().push(number);
@@ -973,5 +1025,21 @@ async fn backup(
                 .into_response()
         }
         _ => unauthorized(&state),
+    }
+}
+
+fn monitor_line(state: &Inner, kind: &str, rest: &str) -> usize {
+    let now = chrono::Local::now().format("%d.%m.%y %H:%M:%S");
+    state
+        .calls
+        .send(format!("{now};{kind};{rest}\r\n"))
+        .unwrap_or(0)
+}
+
+fn hang_up_dialled(state: &Inner) -> usize {
+    if std::mem::take(&mut *state.calling.lock().unwrap()) {
+        monitor_line(state, "DISCONNECT", "1;0;")
+    } else {
+        0
     }
 }

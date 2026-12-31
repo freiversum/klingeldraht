@@ -10,6 +10,7 @@ use crate::APP_ID;
 const GROUP: &str = "General";
 const BACKGROUND: &str = "background";
 const FAX: &str = "Fax";
+const PHONE: &str = "Phone";
 const NOTIFY: &str = "Notifications";
 
 fn file() -> PathBuf {
@@ -98,6 +99,24 @@ pub fn set_notify(notify: &Notify) -> Result<(), String> {
     settings.set_boolean(NOTIFY, "missed", notify.missed);
     settings.set_boolean(NOTIFY, "faxes", notify.faxes);
     settings.set_boolean(NOTIFY, "devices", notify.devices);
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
+/// Whether to pause music while somebody is on the phone.
+pub fn pause_music() -> bool {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.boolean(PHONE, "pause-music"))
+        .unwrap_or(false)
+}
+
+pub fn set_pause_music(on: bool) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_boolean(PHONE, "pause-music", on);
     std::fs::create_dir_all(file().parent().expect("a folder"))
         .and_then(|()| std::fs::write(file(), settings.to_data()))
         .map_err(|e| e.to_string())
