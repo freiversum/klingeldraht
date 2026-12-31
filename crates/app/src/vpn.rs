@@ -315,7 +315,7 @@ struct Setup {
 }
 
 /// The top of a page: what this is about.
-fn hero(icon: &str, title: &str, description: &str) -> adw::PreferencesGroup {
+pub fn hero(icon: &str, title: &str, description: &str) -> adw::PreferencesGroup {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.append(
         &gtk::Image::builder()
@@ -339,7 +339,7 @@ fn hero(icon: &str, title: &str, description: &str) -> adw::PreferencesGroup {
     group
 }
 
-fn page(
+pub fn page(
     title: &str,
     header: &adw::HeaderBar,
     content: &impl IsA<gtk::Widget>,
@@ -350,7 +350,7 @@ fn page(
     adw::NavigationPage::new(&view, title)
 }
 
-fn main_button(label: &str) -> gtk::Button {
+pub fn main_button(label: &str) -> gtk::Button {
     gtk::Button::builder()
         .label(label)
         .halign(gtk::Align::Center)

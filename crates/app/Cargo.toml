@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 klingeldraht-core.workspace = true
 klingeldraht-fax.workspace = true
+klingeldraht-sip.workspace = true
+klingeldraht-voice.workspace = true
 tokio.workspace = true
 chrono.workspace = true
 gettext-rs = { version = "0.7", features = ["gettext-system"] }

@@ -13,11 +13,15 @@ use crate::dial::{Dialing, phone_name};
 use crate::rows;
 use crate::text::{fill, t};
 
+/// The calls, the one that waits for a phone, the one dialled, and this
+/// computer.
+type Shown = (Vec<Talk>, Option<Dialing>, Option<u32>, Option<u32>);
+
 pub struct Talks {
     pub group: adw::PreferencesGroup,
     rows: RefCell<Vec<adw::ActionRow>>,
     /// What the rows show, to leave them alone without a change.
-    shown: RefCell<(Vec<Talk>, Option<Dialing>, Option<u32>)>,
+    shown: RefCell<Shown>,
     timer: RefCell<Option<glib::SourceId>>,
 }
 
@@ -27,7 +31,7 @@ impl Drop for Talks {
     }
 }
 
-fn clock(since: Instant) -> String {
+pub fn clock(since: Instant) -> String {
     let seconds = since.elapsed().as_secs();
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
@@ -37,13 +41,13 @@ fn clock(since: Instant) -> String {
     }
 }
 
-fn hang_up() -> gtk::Button {
+fn hang_up(action: &str) -> gtk::Button {
     gtk::Button::builder()
         .icon_name("call-stop-symbolic")
         .tooltip_text(t("Hang Up"))
         .valign(gtk::Align::Center)
         .css_classes(["flat", "error"])
-        .action_name("app.hang-up")
+        .action_name(action)
         .build()
 }
 
@@ -79,7 +83,12 @@ impl Talks {
     }
 
     pub fn update(&self, state: &State) {
-        let wanted = (state.talks.clone(), state.dialing.clone(), state.dialed);
+        let wanted = (
+            state.talks.clone(),
+            state.dialing.clone(),
+            state.dialed,
+            state.here,
+        );
         if *self.shown.borrow() == wanted {
             return;
         }
@@ -95,7 +104,7 @@ impl Talks {
                 &[fill(&t("Pick up “{}”"), phone_name(&call.phone))],
                 "call-outgoing-symbolic",
             );
-            row.add_suffix(&hang_up());
+            row.add_suffix(&hang_up("app.hang-up"));
             rows.push(row);
         }
         for talk in &state.talks {
@@ -107,7 +116,12 @@ impl Talks {
             if talk.name.is_some() {
                 details.extend(talk.number.clone());
             }
-            details.extend(talk.device.clone());
+            let here = state.here == Some(talk.extension);
+            if here {
+                details.push(t("This Computer"));
+            } else {
+                details.extend(talk.device.clone());
+            }
             let title = talk
                 .name
                 .clone()
@@ -124,8 +138,12 @@ impl Talks {
                 label.set_label(&t("Dialing…"));
             }
             row.add_suffix(&label);
-            if talk.since.is_none() && state.dialed == Some(talk.connection) {
-                row.add_suffix(&hang_up());
+            if here {
+                row.set_action_name(Some("app.phone-show"));
+                row.set_activatable(true);
+                row.add_suffix(&hang_up("app.phone-hang-up"));
+            } else if talk.since.is_none() && state.dialed == Some(talk.connection) {
+                row.add_suffix(&hang_up("app.hang-up"));
             }
             rows.push(row);
         }

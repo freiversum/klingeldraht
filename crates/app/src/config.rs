@@ -722,6 +722,10 @@ impl Form {
         }
     }
 
+    pub fn close(&self) {
+        self.dialog.close();
+    }
+
     pub fn busy(&self, busy: bool) {
         self.save.set_sensitive(!busy);
         self.page.set_sensitive(!busy);

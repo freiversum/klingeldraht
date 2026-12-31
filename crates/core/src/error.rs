@@ -43,6 +43,19 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+impl Error {
+    pub(crate) fn from_code(code: u16) -> Self {
+        match code {
+            606 => Self::NotPermitted,
+            866 => Self::SecondFactorRequired,
+            867 => Self::SecondFactorBlocked,
+            868 => Self::SecondFactorBusy,
+            401 => Self::Unsupported("this action".into()),
+            code => Self::Router { code },
+        }
+    }
+}
+
 impl From<tr064::Error> for Error {
     fn from(e: tr064::Error) -> Self {
         use tr064::Error as T;
@@ -53,14 +66,7 @@ impl From<tr064::Error> for Error {
                 Self::CertificateChanged { expected, found }
             }
             T::UnknownService(name) => Self::Unsupported(name),
-            T::Upnp { code, .. } => match code {
-                606 => Self::NotPermitted,
-                866 => Self::SecondFactorRequired,
-                867 => Self::SecondFactorBlocked,
-                868 => Self::SecondFactorBusy,
-                401 => Self::Unsupported("this action".into()),
-                code => Self::Router { code },
-            },
+            T::Upnp { code, .. } => Self::from_code(code),
             // The URL can hold a session id, so it stays out of the message.
             T::Http(e) => Self::Unreachable(e.without_url().to_string()),
             T::Status { status, .. } => Self::Answer(format!("HTTP status {status}")),

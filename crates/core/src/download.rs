@@ -74,11 +74,12 @@ impl ServerCertVerifier for Pinned {
 }
 
 /// The URL holds a session id, so no error may show it.
-fn unreachable(e: reqwest::Error) -> Error {
+pub(crate) fn unreachable(e: reqwest::Error) -> Error {
     Error::Unreachable(e.without_url().to_string())
 }
 
-pub async fn fetch(url: Url, expected: Fingerprint) -> Result<Vec<u8>, Error> {
+/// Only talks to the router with this certificate.
+pub(crate) fn client(expected: Fingerprint) -> Result<reqwest::Client, Error> {
     let provider = Arc::new(aws_lc_rs::default_provider());
     let tls = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
@@ -86,15 +87,22 @@ pub async fn fetch(url: Url, expected: Fingerprint) -> Result<Vec<u8>, Error> {
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pinned { expected, provider }))
         .with_no_client_auth();
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
         .https_only(true)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .build()
+        .map_err(unreachable)
+}
+
+pub async fn fetch(url: Url, expected: Fingerprint) -> Result<Vec<u8>, Error> {
+    let mut response = client(expected)?
+        .get(url)
+        .send()
+        .await
         .map_err(unreachable)?;
-    let mut response = client.get(url).send().await.map_err(unreachable)?;
     if !response.status().is_success() {
         return Err(Error::Answer(format!("HTTP status {}", response.status())));
     }

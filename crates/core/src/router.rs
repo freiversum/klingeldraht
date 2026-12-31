@@ -35,7 +35,7 @@ impl Endpoint {
         }
     }
 
-    fn url(&self, scheme: &str, port: u16) -> Result<Url, Error> {
+    pub(crate) fn url(&self, scheme: &str, port: u16) -> Result<Url, Error> {
         let host = if self.host.contains(':') {
             format!("[{}]", self.host)
         } else {
@@ -64,8 +64,8 @@ pub enum Woken {
 pub struct Router {
     endpoint: Endpoint,
     pub(crate) client: Client,
-    description: DeviceDescription,
-    fingerprint: Option<Fingerprint>,
+    pub(crate) description: DeviceDescription,
+    pub(crate) fingerprint: Option<Fingerprint>,
 }
 
 /// WPS works for all bands of the home network at once.
@@ -101,7 +101,7 @@ impl Router {
         Ok(tr064::fetch_fingerprint(&self.endpoint.url("https", port)?, TIMEOUT).await?)
     }
 
-    async fn security_port(&self) -> Result<u16, Error> {
+    pub(crate) async fn security_port(&self) -> Result<u16, Error> {
         let out = self.call("DeviceInfo1", "GetSecurityPort", &[]).await?;
         value(&out, "NewSecurityPort")?
             .parse()

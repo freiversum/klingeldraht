@@ -12,6 +12,7 @@ const BACKGROUND: &str = "background";
 const FAX: &str = "Fax";
 const PHONE: &str = "Phone";
 const VPN: &str = "VPN";
+const COMPUTER: &str = "Computer";
 const NOTIFY: &str = "Notifications";
 
 fn file() -> PathBuf {
@@ -123,6 +124,59 @@ pub fn set_vpn(id: Option<&str>) -> Result<(), String> {
         None => {
             let _ = settings.remove_group(VPN);
         }
+    }
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
+/// This computer as a phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Computer {
+    /// Logged in at the router.
+    pub on: bool,
+    pub ring: bool,
+    /// Dials from here instead of letting another phone ring.
+    pub dial: bool,
+    /// Ids of sound devices, `None` is what the system uses.
+    pub microphone: Option<String>,
+    pub speaker: Option<String>,
+    pub ringer: Option<String>,
+}
+
+pub fn computer() -> Computer {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::NONE);
+    let on = |key| settings.boolean(COMPUTER, key).unwrap_or(true);
+    let device = |key| {
+        settings
+            .string(COMPUTER, key)
+            .ok()
+            .map(String::from)
+            .filter(|d| !d.is_empty())
+    };
+    Computer {
+        on: on("on"),
+        ring: on("ring"),
+        dial: on("dial"),
+        microphone: device("microphone"),
+        speaker: device("speaker"),
+        ringer: device("ringer"),
+    }
+}
+
+pub fn set_computer(computer: &Computer) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_boolean(COMPUTER, "on", computer.on);
+    settings.set_boolean(COMPUTER, "ring", computer.ring);
+    settings.set_boolean(COMPUTER, "dial", computer.dial);
+    for (key, device) in [
+        ("microphone", &computer.microphone),
+        ("speaker", &computer.speaker),
+        ("ringer", &computer.ringer),
+    ] {
+        settings.set_string(COMPUTER, key, device.as_deref().unwrap_or_default());
     }
     std::fs::create_dir_all(file().parent().expect("a folder"))
         .and_then(|()| std::fs::write(file(), settings.to_data()))

@@ -1,7 +1,7 @@
 //! The process: one background service, and a window when wanted.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::process::Command as Program;
 use std::rc::Rc;
@@ -12,6 +12,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use klingeldraht_core::calls::Call;
 use klingeldraht_core::config::{Basics, System};
+use klingeldraht_core::desk::Desk;
 use klingeldraht_core::faxes::{self, Archive, Sent};
 use klingeldraht_core::hosts::{self, Host};
 use klingeldraht_core::internet::{self, Carrier, Internet, Line, Rates, Update};
@@ -20,7 +21,7 @@ use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::messages::Message;
 use klingeldraht_core::missed::Missed;
 use klingeldraht_core::phonebook::Contact;
-use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Talk};
+use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Ringing, Talk};
 use klingeldraht_core::wlan::Network;
 use klingeldraht_core::{Access, Endpoint, Error, Router};
 use klingeldraht_fax::Progress;
@@ -29,6 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::dial::{self, Dialing};
 use crate::fax_send::{self, Draft, News, Order, Preset};
 use crate::music::Music;
+use crate::phone::{self, Phone};
 use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
 use crate::text::{self, fill, t};
@@ -42,16 +44,23 @@ pub fn spawn<F>(future: F) -> tokio::task::JoinHandle<F::Output>
 where
     F: Future<Output: Send> + Send + 'static,
 {
+    runtime().spawn(future)
+}
+
+fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .expect("threads for the network")
-        })
-        .spawn(future)
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("threads for the network")
+    })
+}
+
+/// Only at the end of the process, it stops everything else.
+pub fn wait(task: tokio::task::JoinHandle<()>, limit: Duration) {
+    let _ = runtime().block_on(async move { tokio::time::timeout(limit, task).await });
 }
 
 /// Devices and networks change on their own, so an open page asks again.
@@ -156,6 +165,8 @@ pub struct State {
     pub vpn: Vpn,
     /// Calls going on in the home.
     pub talks: Vec<Talk>,
+    /// This computer in the calls going on.
+    pub here: Option<u32>,
     /// The phone rings to dial this.
     pub dialing: Option<Dialing>,
     /// The connection of the call dialled from here.
@@ -193,7 +204,8 @@ pub struct App {
     /// When the mesh was asked for.
     mesh_at: Cell<Option<Instant>>,
     /// Connections that ring right now.
-    ringing: RefCell<HashSet<u32>>,
+    ringing: RefCell<HashMap<u32, Ringing>>,
+    pub phone: Phone,
     /// Whether a call was missed is still open.
     unclear: Cell<bool>,
     /// Watches the program file for updates.
@@ -243,6 +255,7 @@ impl App {
             home_turn: Cell::default(),
             mesh_at: Cell::default(),
             ringing: RefCell::default(),
+            phone: Phone::default(),
             unclear: Cell::default(),
             program: RefCell::default(),
             successor: RefCell::default(),
@@ -273,6 +286,7 @@ impl App {
             }
         }
         self.add_actions();
+        crate::phone_window::style();
         #[cfg(debug_assertions)]
         {
             shot(&self.application);
@@ -378,6 +392,9 @@ impl App {
     fn follow_suspend(self: &Rc<Self>) {
         let app = self.clone();
         gio::NetworkMonitor::default().connect_network_changed(move |_, available| {
+            if available {
+                phone::reconnect(&app);
+            }
             if available && app.state.borrow().monitor == Some(Monitor::Unreachable) {
                 app.reconnect();
             }
@@ -398,6 +415,7 @@ impl App {
                     // false: the computer is awake again.
                     if signal.parameters.get::<(bool,)>() == Some((false,)) {
                         app.reconnect();
+                        phone::reconnect(&app);
                     }
                 },
             );
@@ -441,6 +459,7 @@ impl App {
             || self.unclear.get()
             || self.fax_running()
             || self.closing.get()
+            || self.phone.in_call()
     }
 
     fn may_renew(&self) -> bool {
@@ -509,6 +528,7 @@ impl App {
                 app.notice(notice);
             }
         });
+        phone::load(self);
         self.follow_devices();
         self.update_hold();
         self.refresh(true);
@@ -1059,6 +1079,48 @@ impl App {
         );
     }
 
+    pub fn application(&self) -> &adw::Application {
+        &self.application
+    }
+
+    pub fn access(&self) -> Option<Access> {
+        self.access.borrow().clone()
+    }
+
+    pub fn hold(&self) -> gio::ApplicationHoldGuard {
+        self.application.hold()
+    }
+
+    pub fn notify(&self, id: &str, notification: &gio::Notification) {
+        self.application.send_notification(Some(id), notification);
+    }
+
+    pub fn withdraw(&self, id: &str) {
+        self.application.withdraw_notification(id);
+    }
+
+    /// The calls that ring in the home.
+    pub fn ringing(&self) -> Vec<Ringing> {
+        self.ringing.borrow().values().cloned().collect()
+    }
+
+    /// The user looks at the window.
+    pub fn is_active(&self) -> bool {
+        self.window
+            .borrow()
+            .as_ref()
+            .is_some_and(|w| w.window.is_active())
+    }
+
+    /// Its login or its calls are different now.
+    pub fn phone_changed(self: &Rc<Self>) {
+        self.state.borrow_mut().here = self.phone.desk.borrow().as_ref().map(Desk::extension);
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.update_phone(self);
+        }
+        self.refresh_talks();
+    }
+
     pub fn present(&self, dialog: &adw::Dialog) {
         if let Some(window) = &*self.window.borrow() {
             dialog.present(Some(&window.window));
@@ -1433,7 +1495,7 @@ impl App {
         });
     }
 
-    fn notice(&self, notice: Notice) {
+    fn notice(self: &Rc<Self>, notice: Notice) {
         let mut lists = false;
         if let Notice::Talks(talks) = notice {
             return self.set_talks(talks);
@@ -1449,7 +1511,14 @@ impl App {
                     state.monitor = Some(monitor);
                 }
                 Notice::Ringing(call) => {
-                    self.ringing.borrow_mut().insert(call.connection);
+                    self.ringing
+                        .borrow_mut()
+                        .insert(call.connection, call.clone());
+                    drop(state);
+                    // Then the notification has buttons to answer it.
+                    if phone::matches(self, &call) {
+                        return;
+                    }
                     if settings::notify().calls {
                         notify::ringing(&self.application, &call, known);
                     }
@@ -1838,6 +1907,18 @@ impl App {
             }),
             entry("dial-number", None, |app, _| dial::open(app, "", None)),
             entry("hang-up", None, |app, _| app.hang_up()),
+            entry("phone-answer", Some("u"), |app, target| {
+                if let Some(id) = target.and_then(glib::Variant::get) {
+                    phone::answer(app, id);
+                }
+            }),
+            entry("phone-ignore", Some("u"), |app, target| {
+                if let Some(id) = target.and_then(glib::Variant::get) {
+                    phone::ignore(app, id);
+                }
+            }),
+            entry("phone-hang-up", None, |app, _| phone::hang_up(app)),
+            entry("phone-show", None, |app, _| phone::show(app)),
             entry("show-calls", None, |app, _| {
                 app.show();
                 app.open(shell::CALLS);
@@ -2153,7 +2234,8 @@ impl App {
     }
 
     pub fn follow_music(&self) {
-        if !self.state.borrow().talks.is_empty() && settings::pause_music() {
+        let talks = !self.state.borrow().talks.is_empty() || self.phone.is_talking();
+        if talks && settings::pause_music() {
             self.music.pause();
         } else {
             self.music.resume();
@@ -2207,7 +2289,22 @@ impl App {
             Some((&t("Disconnect"), adw::ResponseAppearance::Destructive)),
             move || {
                 let app = app.clone();
+                let (desk, access) = (app.phone.desk.borrow().clone(), app.access());
                 glib::spawn_future_local(async move {
+                    if let (Some(desk), Some(access)) = (desk, access) {
+                        // The router may be gone for good, so this may fail.
+                        let result = spawn(async move {
+                            let gone = async { Router::open(&access).await?.delete_phone(&desk).await };
+                            let gone = gone.await;
+                            Desk::forget().await?;
+                            gone
+                        })
+                        .await
+                        .expect("no panic");
+                        if let Err(e) = result {
+                            eprintln!("klingeldraht: phone: {e}");
+                        }
+                    }
                     match spawn(Access::forget()).await.expect("no panic") {
                         Ok(()) => {
                             let host = app.state.borrow().host.clone();
@@ -2243,6 +2340,8 @@ impl App {
         self.home_turn.set(self.home_turn.get() + 1);
         self.commands.replace(None);
         self.access.replace(None);
+        self.phone.desk.replace(None);
+        phone::restart(self);
         self.device.replace(None);
         // Those of another router would all be new.
         if let Err(e) = self.known.borrow_mut().reset() {

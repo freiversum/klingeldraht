@@ -2,7 +2,7 @@
 
 ## Next
 
-- [ ] Softphone: take and make calls on the computer, as an IP phone of the router
+- [x] Softphone: take and make calls on the computer, as an IP phone of the router
 - [ ] Keep calls locally if wanted, export as CSV, save recordings
 - [ ] Several phone books, read and write vCards, names from GNOME Contacts
 - [ ] Data usage per day and month, log of outages and address changes, event log of the router
@@ -27,6 +27,11 @@ So far only tested against the pretend router:
 - [ ] VPN with a real router: does `access/vpn/new` open the form, does the file fit,
   does the connection work from another network, and what happens at home
 
+- [ ] Phone on the computer: create it with the limited access, confirm it by button and by
+  code, incoming and outgoing calls, does *Ignore* leave the other phones ringing, keys
+  in a menu, call after standby
+- [ ] Phone on the computer: sound with headset, speakers (echo) and Bluetooth
+
 ## Ideas
 
 - [ ] Find contacts in the GNOME overview (search provider)
@@ -34,6 +39,7 @@ So far only tested against the pretend router:
 
 ## Later
 
+- [ ] Phone on the computer: hold, switch between two calls, pass a call on
 - [ ] Confirmation on the router (two-factor), needs SOAP headers in `tr064`
 - [ ] Send faxes over SIP where CAPI does not work
 - [ ] Version 0.1, once the open checks for telephony are done

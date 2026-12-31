@@ -1,0 +1,17 @@
+[package]
+name = "klingeldraht-voice"
+description = "The sound of a phone call: RTP, microphone and speaker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+klingeldraht-sip.workspace = true
+getrandom.workspace = true
+gst = { package = "gstreamer", version = "0.25.4" }
+gst-app = { package = "gstreamer-app", version = "0.25.2" }
+glib = { package = "glib", version = "0.22" }
+
+[dev-dependencies]
+fake-box.workspace = true
+tokio.workspace = true

@@ -14,12 +14,16 @@ mod messages;
 mod music;
 mod nm;
 mod notify;
+mod phone;
+mod phone_setup;
+mod phone_window;
 mod preferences;
 mod printer;
 mod rows;
 mod settings;
 mod setup;
 mod shell;
+mod sound;
 mod talks;
 mod text;
 mod vpn;
@@ -87,6 +91,7 @@ fn main() -> glib::ExitCode {
         }
     });
     let code = application.run();
+    app.phone.stop();
     match app.successor() {
         Some(command) => replace(command),
         None => code,

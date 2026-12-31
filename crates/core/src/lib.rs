@@ -6,6 +6,7 @@
 pub mod access;
 pub mod calls;
 pub mod config;
+pub mod desk;
 pub mod discovery;
 mod download;
 mod error;

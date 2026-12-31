@@ -8,6 +8,7 @@ use gtk::gio;
 
 use crate::app::App;
 use crate::dial::PhoneRow;
+use crate::phone_setup;
 use crate::settings::{self, Fax, Notify};
 use crate::text::{fill, t};
 
@@ -16,8 +17,9 @@ pub struct Preferences {
     printer: adw::ActionRow,
     printer_button: gtk::Button,
     test: adw::ActionRow,
+    phone: phone_setup::Group,
     /// Waits for its answer.
-    _phone: Rc<PhoneRow>,
+    dialling: Rc<PhoneRow>,
 }
 
 impl Preferences {
@@ -72,6 +74,7 @@ impl Preferences {
         tools.add(&printer);
         tools.add(&test);
 
+        let computer = phone_setup::Group::new(app);
         let calls = adw::PreferencesGroup::builder().title(t("Calling")).build();
         let phone = PhoneRow::new(app, &t("When you call someone from the app"));
         phone.save_changes(app);
@@ -97,7 +100,7 @@ impl Preferences {
                 "preferences-system-symbolic",
                 &[&general, &notify],
             ),
-            page(t("Phone"), "phone-old-symbolic", &[&calls]),
+            page(t("Phone"), "phone-old-symbolic", &[&computer.group, &calls]),
             page(t("Fax"), "printer-symbolic", &[&fax(app), &tools]),
         ];
         let dialog = adw::PreferencesDialog::builder()
@@ -113,10 +116,16 @@ impl Preferences {
             printer,
             printer_button,
             test,
-            _phone: phone,
+            phone: computer,
+            dialling: phone,
         };
         this.update_printer(settings::fax().printer);
         this
+    }
+
+    pub fn update_phone(&self, app: &Rc<App>) {
+        self.phone.update(app);
+        self.dialling.update(app);
     }
 
     /// What the test does, or why it cannot be done now.

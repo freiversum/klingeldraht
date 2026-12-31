@@ -40,6 +40,8 @@ pub struct Talk {
     pub number: Option<String>,
     pub name: Option<String>,
     pub outgoing: bool,
+    /// The number of the phone within the router.
+    pub extension: u32,
     /// The phone, once a call with it is in the list.
     pub device: Option<String>,
     /// `None` until the other side has taken it.
@@ -321,6 +323,7 @@ pub async fn run(
                             name: names.name(&called).map(Into::into),
                             number: Some(called).filter(|n| !n.is_empty()),
                             outgoing: true,
+                            extension,
                             device: devices.get(&extension).cloned(),
                             since: None,
                         });
@@ -344,6 +347,7 @@ pub async fn run(
                                 name: call.name,
                                 number: call.number,
                                 outgoing: false,
+                                extension,
                                 device: devices.get(&extension).cloned(),
                                 since: Some(Instant::now()),
                             });

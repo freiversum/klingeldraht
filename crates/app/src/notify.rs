@@ -8,9 +8,12 @@ use klingeldraht_core::service::Ringing;
 
 use crate::text::{fill, t};
 
-fn ringing_id(call: &Ringing) -> String {
-    format!("ringing-{}", call.connection)
+pub fn ringing_id(connection: u32) -> String {
+    format!("ringing-{connection}")
 }
+
+/// A call on this computer that goes on without its window.
+pub const TALK: &str = "talk";
 
 fn who(call: &Ringing) -> String {
     call.name
@@ -70,11 +73,43 @@ pub fn ringing(application: &adw::Application, call: &Ringing, known: bool) {
         known,
     );
     notification.set_priority(gio::NotificationPriority::High);
-    application.send_notification(Some(&ringing_id(call)), &notification);
+    application.send_notification(Some(&ringing_id(call.connection)), &notification);
+}
+
+/// A call that can be answered here. `busy`: somebody talks already.
+pub fn ringing_here(call: &crate::phone::Call, busy: bool) -> gio::Notification {
+    let notification = gio::Notification::new(&fill(&t("{} is calling"), &call.who()));
+    let mut body = Vec::new();
+    if call.name.is_some() {
+        body.extend(call.number.clone());
+    }
+    if busy {
+        body.push(t("Answering ends the current call"));
+    } else if !call.called.is_empty() {
+        body.push(fill(&t("on {}"), &call.called));
+    }
+    notification.set_body(Some(&body.join(" · ")));
+    notification.set_icon(&gio::ThemedIcon::new("call-incoming-symbolic"));
+    notification.set_priority(gio::NotificationPriority::Urgent);
+    notification.set_default_action("app.phone-show");
+    let id = call.id.to_variant();
+    notification.add_button_with_target_value(&t("Ignore"), "app.phone-ignore", Some(&id));
+    notification.add_button_with_target_value(&t("Answer"), "app.phone-answer", Some(&id));
+    notification
+}
+
+pub fn talking(call: &crate::phone::Call) -> gio::Notification {
+    let notification = gio::Notification::new(&t("The call goes on"));
+    notification.set_body(Some(&call.who()));
+    notification.set_icon(&gio::ThemedIcon::new("call-start-symbolic"));
+    notification.set_default_action("app.phone-show");
+    notification.add_button(&t("Show"), "app.phone-show");
+    notification.add_button(&t("Hang Up"), "app.phone-hang-up");
+    notification
 }
 
 pub fn ended(application: &adw::Application, call: &Ringing) {
-    application.withdraw_notification(&ringing_id(call));
+    application.withdraw_notification(&ringing_id(call.connection));
 }
 
 /// Unlike the one for ringing, this one stays.

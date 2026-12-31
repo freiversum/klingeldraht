@@ -11,6 +11,8 @@ machine, send a fax and keep an eye on your home network.
   with the window closed. The list of calls can be searched and filtered, and
   the router dials for you, also from phone links on websites. See who is on the phone and for how long, and which
   calls you missed while the computer was off.
+- **Phone on the computer:** take and make calls with a headset or the speakers, as an
+  IP phone of your router.
 - **Answering machine:** listen to, mark and delete messages.
 - **Phone book:** search and edit contacts, block numbers.
 - **Fax:** read received faxes, and send PDF files from the app or from any
@@ -49,14 +51,16 @@ tried. Some functions have only been tested against a pretend router so far, the
 ## Install
 
 There are no packages yet. You need Rust, GTK 4.20, libadwaita 1.9, GStreamer with
-its base and good plugins, and spandsp 3 and Ghostscript for faxes. On Arch Linux:
+its base, good and bad plugins (the last ones against echo), and spandsp 3 and Ghostscript for faxes. On Arch Linux:
 
 ```bash
-sudo pacman -S --needed git rust gettext gtk4 libadwaita gst-plugins-base gst-plugins-good spandsp ghostscript
+sudo pacman -S --needed git rust gettext gtk4 libadwaita gst-plugins-base gst-plugins-good gst-plugins-bad spandsp ghostscript
 git clone https://github.com/freiversum/klingeldraht.git
 cd klingeldraht
 build-aux/install.sh
 ```
+
+With `gst-libav`, calls on the computer have a better sound (G.722).
 
 This installs into `~/.local`. `build-aux/uninstall.sh` removes it again.
 

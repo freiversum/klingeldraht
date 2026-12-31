@@ -12,7 +12,9 @@ use klingeldraht_core::phonebook::Contact;
 use crate::app::App;
 use crate::config::{self, Form};
 use crate::contacts::is_number;
+use crate::phone;
 use crate::rows;
+use crate::settings;
 use crate::text::{self, fill, t};
 
 /// More would push the choice of the phone out of sight.
@@ -44,10 +46,22 @@ fn labels(phones: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// Lets the user choose the phone that rings.
+/// What the call is made with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum With {
+    Here,
+    /// A phone that rings for it.
+    Phone(String),
+}
+
+/// Lets the user choose what to call with.
 pub struct PhoneRow {
     pub row: adw::ComboRow,
+    subtitle: String,
     phones: RefCell<Vec<String>>,
+    /// Why there are none.
+    trouble: RefCell<Option<String>>,
+    choices: RefCell<Vec<With>>,
     /// What the router has now.
     current: RefCell<Option<String>>,
     /// Filling in the choices is no choice.
@@ -62,48 +76,98 @@ impl PhoneRow {
                 .subtitle(t("Loading…"))
                 .sensitive(false)
                 .build(),
+            subtitle: subtitle.to_owned(),
             phones: RefCell::default(),
+            trouble: RefCell::new(Some(t("Loading…"))),
+            choices: RefCell::default(),
             current: RefCell::default(),
             filling: Cell::default(),
         });
-        let (weak, subtitle) = (Rc::downgrade(&this), subtitle.to_owned());
+        // This computer needs no answer from the router.
+        this.update(app);
+        let weak = Rc::downgrade(&this);
         app.request(
             |router| async move { Ok((router.phones().await?, router.dialling_phone().await?)) },
-            move |_, result| {
+            move |app, result| {
                 if let Some(this) = weak.upgrade() {
-                    this.fill(result, &subtitle);
+                    this.fill(app, result);
                 }
             },
         );
+        let weak = Rc::downgrade(&this);
+        this.row.connect_selected_notify(move |_| {
+            if let Some(this) = weak.upgrade().filter(|t| !t.filling.get()) {
+                this.explain();
+            }
+        });
         this
     }
 
-    fn fill(&self, result: Result<(Vec<String>, Option<String>), Error>, subtitle: &str) {
-        let (phones, current) = match result {
-            Ok(found) => found,
-            Err(e) => return self.row.set_subtitle(&text::error(&e)),
-        };
-        if phones.is_empty() {
-            self.row.set_subtitle(&t(
-                "The router has no phone for this. It works with cordless phones and those plugged into the router.",
-            ));
-            return;
+    fn fill(&self, app: &Rc<App>, result: Result<(Vec<String>, Option<String>), Error>) {
+        match result {
+            Ok((phones, current)) => {
+                self.trouble.replace(phones.is_empty().then(|| {
+                    t("The router has no phone for this. It works with cordless phones and those plugged into the router.")
+                }));
+                self.phones.replace(phones);
+                self.current.replace(current);
+            }
+            Err(e) => {
+                self.trouble.replace(Some(text::error(&e)));
+            }
         }
-        self.filling.set(true);
-        self.row
-            .set_model(Some(&gtk::StringList::new(&labels(&phones))));
-        let at = phones.iter().position(|p| Some(p) == current.as_ref());
-        self.row
-            .set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |at| at as u32));
-        self.row.set_subtitle(subtitle);
-        self.row.set_sensitive(true);
-        self.phones.replace(phones);
-        self.current.replace(current);
-        self.filling.set(false);
+        self.update(app);
     }
 
-    fn chosen(&self) -> Option<String> {
-        self.phones
+    /// The choices there are now.
+    pub fn update(&self, app: &Rc<App>) {
+        let here = app.phone.is_on();
+        let mut choices: Vec<With> = Vec::new();
+        let mut names = Vec::new();
+        if here {
+            choices.push(With::Here);
+            names.push(t("This Computer"));
+        }
+        let phones = self.phones.borrow();
+        choices.extend(phones.iter().cloned().map(With::Phone));
+        names.extend(labels(&phones).into_iter().map(ToOwned::to_owned));
+        if here && *self.choices.borrow() == choices {
+            return self.explain();
+        }
+        let wanted = if here && settings::computer().dial {
+            Some(With::Here)
+        } else {
+            self.current.borrow().clone().map(With::Phone)
+        };
+        let at = choices.iter().position(|c| Some(c) == wanted.as_ref());
+        self.filling.set(true);
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        self.row.set_model(Some(&gtk::StringList::new(&names)));
+        self.row
+            .set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |at| at as u32));
+        self.row.set_sensitive(!choices.is_empty());
+        self.row
+            .set_title(&if here { t("Call With") } else { t("Rings On") });
+        self.choices.replace(choices);
+        self.filling.set(false);
+        self.explain();
+    }
+
+    fn explain(&self) {
+        let trouble = self
+            .trouble
+            .borrow()
+            .clone()
+            .filter(|_| self.choices.borrow().is_empty());
+        self.row.set_subtitle(&match (trouble, self.chosen()) {
+            (Some(trouble), _) => trouble,
+            (None, Some(With::Here)) => t("Dials at once, without picking up"),
+            (None, _) => self.subtitle.clone(),
+        });
+    }
+
+    fn chosen(&self) -> Option<With> {
+        self.choices
             .borrow()
             .get(self.row.selected() as usize)
             .cloned()
@@ -116,7 +180,11 @@ impl PhoneRow {
             let Some(this) = weak.upgrade().filter(|t| !t.filling.get()) else {
                 return;
             };
-            let Some(phone) = this.chosen() else {
+            let Some(chosen) = this.chosen() else {
+                return;
+            };
+            remember(&app, &chosen);
+            let With::Phone(phone) = chosen else {
                 return;
             };
             if this.current.borrow().as_ref() == Some(&phone) {
@@ -131,20 +199,24 @@ impl PhoneRow {
                     }
                     Err(e) => {
                         app.toast(&text::error(&e));
-                        let old = this.current.borrow().clone();
-                        let at = this
-                            .phones
-                            .borrow()
-                            .iter()
-                            .position(|p| Some(p) == old.as_ref());
-                        this.filling.set(true);
-                        this.row
-                            .set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |at| at as u32));
-                        this.filling.set(false);
+                        this.choices.take();
+                        this.update(app);
                     }
                 },
             );
         });
+    }
+}
+
+/// The next call starts with the same choice.
+fn remember(app: &Rc<App>, with: &With) {
+    let mut computer = settings::computer();
+    let here = *with == With::Here;
+    if app.phone.is_on() && computer.dial != here {
+        computer.dial = here;
+        if let Err(e) = settings::set_computer(&computer) {
+            app.toast(&fill(&t("Not saved: {}"), &e));
+        }
     }
 }
 
@@ -265,6 +337,14 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
         let Some(chosen) = phone.chosen() else {
             return form.complain(&t("Choose the phone that rings."));
         };
+        remember(app, &chosen);
+        let chosen = match chosen {
+            With::Phone(phone) => phone,
+            With::Here => {
+                form.close();
+                return phone::dial(app, number, name);
+            }
+        };
         let change = phone.current.borrow().as_ref() != Some(&chosen);
         form.busy(true);
         app.place_call(
@@ -283,6 +363,18 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
 
 /// Asks first: a phone somewhere in the home starts to ring.
 pub fn ask(app: &Rc<App>, number: String, name: String) {
+    if app.phone.is_ready() && settings::computer().dial {
+        let this = app.clone();
+        return app.ask(
+            &fill(&t("Call {}?"), &name),
+            &fill(&t("This computer dials {}."), &number),
+            Some((&t("Call"), adw::ResponseAppearance::Suggested)),
+            move || {
+                let name = Some(name.clone()).filter(|n| *n != number);
+                phone::dial(&this, number.clone(), name);
+            },
+        );
+    }
     app.request(
         |router| async move { router.dialling_phone().await },
         move |app, phone| match phone {

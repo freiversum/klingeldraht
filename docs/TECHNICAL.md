@@ -6,6 +6,8 @@
 |---|---|
 | `crates/core` | Finding the router, login, calls, phone books, messages, devices, mesh, Wi-Fi, internet, call monitor |
 | `crates/fax` | Sending faxes over CAPI with `spandsp`, conversion with Ghostscript, printer for CUPS (IPP) |
+| `crates/sip` | The phone: login, calls and SDP over SIP |
+| `crates/voice` | Its sound: RTP, codecs, echo cancellation and tones with GStreamer |
 | `crates/app` | The app: assistant, pages, notifications, running in the background |
 | `crates/ctl` | `klingeldrahtctl`, checks the core against a real router |
 | `crates/fake-box` | A pretend router with invented data, for tests and screenshots |
@@ -32,6 +34,7 @@ FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
 DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls, new devices
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
+PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
 SHOTS=1 build-aux/ui-test/run.sh   # English screenshots for the README
 ```
@@ -139,6 +142,22 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
   `fritz.box` still come from the router
 - "Switched on" means that the tunnel is set up here. WireGuard does not tell without
   root whether the router answers
+
+## This computer as a phone
+
+- `X_AVM-DE_SetClient4` creates the IP phone. The router answers with error 866 until
+  somebody confirms it (`X_AVM-DE_Auth`): a button, or a code dialled on a phone.
+  The login of the phone is made up by the app and kept in the keyring
+- An empty list of numbers means "rings for all" on the router. If none is chosen, the
+  app keeps silent by itself
+- *Ignore* is only silent here and sends nothing: a rejected call is said to stop
+  ringing at the other phones, too
+- A call reaches the app twice, over SIP and from the call monitor. They are matched by
+  the last seven digits, so there is one notification
+- Codecs are G.722 (needs `gst-libav`) and G.711. Echo cancellation is `webrtcdsp` from
+  `gst-plugins-bad`; without it, the setup recommends a headset
+- Sound runs on a thread of its own, because opening a device can take a while
+- `KLINGELDRAHT_SILENT=1` keeps debug builds silent, with invented devices
 
 ## Notifications
 

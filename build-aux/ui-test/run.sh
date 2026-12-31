@@ -8,6 +8,7 @@
 # DEVICES=1 tests the page of a device and the report of new ones.
 # ACTIONS=1 tests blocking, deleting, dialing and searching.
 # VPN=1 tests the way home, with a pretend NetworkManager.
+# PHONE=1 tests the computer as a phone. LOOK=1 with it: dark.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -39,6 +40,7 @@ fi
 [ -z "${SHOTS:-}" ] || { port=11019 offset=7; export LANGUAGE=en LANG=en_US.UTF-8; }
 [ -z "${ACTIONS:-}" ] || { port=11018 offset=6; }
 [ -z "${VPN:-}" ] || { port=11020 offset=8; }
+[ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }
 [ -z "${DEVICES:-}" ] || { port=11017 offset=5; export KLINGELDRAHT_DEVICES=1000; }
 unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK DISPLAY
 mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_CONFIG_HOME" "$tmp/Downloads"

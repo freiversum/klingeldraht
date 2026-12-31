@@ -7,9 +7,11 @@
 pub mod capi;
 mod config;
 mod data;
+pub mod sip;
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -21,7 +23,7 @@ use axum::routing::{get, post};
 use md5::{Digest, Md5};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 pub use config::{Config, Forwarding};
 
@@ -49,6 +51,7 @@ struct Inner {
     nonce: String,
     sid: String,
     ports: Mutex<(u16, u16)>,
+    sip_port: u16,
     calls: broadcast::Sender<String>,
     /// Wrong passwords so far.
     rejected: Mutex<u32>,
@@ -72,10 +75,22 @@ struct Inner {
     new_fax: Mutex<bool>,
     /// The caller while it rings and nobody has taken it.
     ringing: Mutex<Option<String>>,
+    /// What the call monitor calls the last one that rang.
+    connection: AtomicU32,
+    /// An IP phone talks to somebody who called.
+    busy: AtomicBool,
     /// A phone that was never there before is in the home network.
     joined: Mutex<bool>,
     /// Callers nobody answered, oldest first.
     missed: Mutex<Vec<String>>,
+    phones: Mutex<Vec<sip::Phone>>,
+    /// How many of them are logged in.
+    logged_in: Mutex<usize>,
+    confirmation: Mutex<sip::Confirmation>,
+    orders: mpsc::UnboundedSender<sip::Order>,
+    /// What was typed during calls, and how many packets of sound came in.
+    keys: Mutex<String>,
+    sound: Mutex<usize>,
     /// Added to each piece of sound of a fax.
     pace: std::time::Duration,
 }
@@ -89,6 +104,7 @@ pub struct FakeBox {
     pub https_port: u16,
     pub monitor_port: u16,
     pub capi_port: u16,
+    pub sip_port: u16,
     state: Shared,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -104,7 +120,7 @@ impl Drop for FakeBox {
 impl FakeBox {
     /// Starts on free ports of the loopback interface.
     pub async fn start() -> std::io::Result<Self> {
-        Self::start_on(0, 0, 0, 0, 0).await
+        Self::start_on(0, 0, 0, 0, 0, 0).await
     }
 
     /// `pace` is a delay in milliseconds, to have time for looking at a fax
@@ -114,6 +130,7 @@ impl FakeBox {
         https: u16,
         monitor: u16,
         capi: u16,
+        sip: u16,
         pace: u64,
     ) -> std::io::Result<Self> {
         let all = Rights {
@@ -131,11 +148,15 @@ impl FakeBox {
             rights,
             app: None,
         };
+        let (orders, received) = mpsc::unbounded_channel();
+        let sip = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, sip)).await?;
+        let sip_port = sip.local_addr()?.port();
         let state = Arc::new(Inner {
             users: Mutex::new([("jonas".into(), user(all)), ("gast".into(), user(none))].into()),
             nonce: random(),
             sid: random(),
             ports: Mutex::new((0, 0)),
+            sip_port,
             calls: broadcast::channel(16).0,
             rejected: Mutex::new(0),
             registrations: Mutex::default(),
@@ -153,8 +174,16 @@ impl FakeBox {
             faxes: Mutex::default(),
             new_fax: Mutex::default(),
             ringing: Mutex::default(),
+            connection: AtomicU32::default(),
+            busy: AtomicBool::default(),
             joined: Mutex::default(),
             missed: Mutex::default(),
+            phones: Mutex::default(),
+            logged_in: Mutex::default(),
+            confirmation: Mutex::default(),
+            orders,
+            keys: Mutex::default(),
+            sound: Mutex::default(),
             pace: std::time::Duration::from_millis(pace),
         });
         let app = Router::new()
@@ -194,12 +223,14 @@ impl FakeBox {
             tokio::spawn(async move { drop(secure.await) }),
             tokio::spawn(serve_monitor(monitor, state.clone())),
             tokio::spawn(capi::serve(capi, state.clone())),
+            tokio::spawn(sip::serve(sip, state.clone(), received)),
         ];
         Ok(Self {
             http_port: ports.0,
             https_port: ports.1,
             monitor_port,
             capi_port,
+            sip_port,
             state,
             tasks,
         })
@@ -208,13 +239,20 @@ impl FakeBox {
     /// Lets the phone ring. Returns how many listeners were told.
     pub fn ring(&self, caller: &str) -> usize {
         *self.state.ringing.lock().unwrap() = Some(caller.to_owned());
-        self.monitor_line("RING", &format!("0;{caller};4711;SIP0;"))
+        let connection = if self.state.busy.load(Relaxed) { 3 } else { 0 };
+        self.state.connection.store(connection, Relaxed);
+        self.order(sip::Order::Ring(caller.to_owned()));
+        self.monitor_line("RING", &format!("{connection};{caller};4711;SIP0;"))
     }
 
     /// Someone takes the call; 40 is the answering machine.
     pub fn take(&self, extension: u32) -> usize {
         self.state.ringing.lock().unwrap().take();
-        self.monitor_line("CONNECT", &format!("0;{extension};03023125014;"))
+        self.order(sip::Order::Taken);
+        self.monitor_line(
+            "CONNECT",
+            &format!("{};{extension};03023125014;", self.connection()),
+        )
     }
 
     /// The phone that rings for the dialling help is picked up.
@@ -228,6 +266,10 @@ impl FakeBox {
 
     /// The other side takes the call.
     pub fn answer(&self) -> usize {
+        if !*self.state.calling.lock().unwrap() {
+            self.order(sip::Order::Answer);
+            return 0;
+        }
         self.monitor_line("CONNECT", "1;10;04066969118;")
     }
 
@@ -273,7 +315,74 @@ impl FakeBox {
         if let Some(caller) = self.state.ringing.lock().unwrap().take() {
             self.state.missed.lock().unwrap().push(caller);
         }
-        self.monitor_line("DISCONNECT", "0;0;")
+        self.order(sip::Order::Stop);
+        self.monitor_line("DISCONNECT", &format!("{};0;", self.connection()))
+    }
+
+    fn connection(&self) -> u32 {
+        self.state.connection.load(Relaxed)
+    }
+
+    fn order(&self, order: sip::Order) {
+        let _ = self.state.orders.send(order);
+    }
+
+    /// The other end of a call with an IP phone hangs up.
+    pub fn end_talk(&self) {
+        self.order(sip::Order::Stop);
+    }
+
+    pub fn hold(&self, hold: bool) {
+        self.order(sip::Order::Hold(hold));
+    }
+
+    /// The IP phones have to log in again.
+    pub fn forget_logins(&self) {
+        self.order(sip::Order::Restart);
+    }
+
+    /// The IP phones that were created.
+    pub fn ip_phones(&self) -> Vec<sip::Phone> {
+        self.state.phones.lock().unwrap().clone()
+    }
+
+    pub fn add_ip_phone(&self, phone: sip::Phone) {
+        self.state.phones.lock().unwrap().push(phone);
+    }
+
+    pub fn remove_ip_phones(&self) {
+        self.state.phones.lock().unwrap().clear();
+    }
+
+    pub fn logged_in(&self) -> usize {
+        *self.state.logged_in.lock().unwrap()
+    }
+
+    /// The keys that were pressed during calls.
+    pub fn keys(&self) -> String {
+        self.state.keys.lock().unwrap().clone()
+    }
+
+    /// Packets of sound that came in.
+    pub fn sound(&self) -> usize {
+        *self.state.sound.lock().unwrap()
+    }
+
+    /// Creating an IP phone has to be confirmed from now on.
+    pub fn require_confirmation(&self) {
+        self.state.confirmation.lock().unwrap().required = true;
+    }
+
+    /// A button on the router is pressed.
+    pub fn confirm(&self) {
+        let mut confirmation = self.state.confirmation.lock().unwrap();
+        confirmation.done = confirmation.token.is_some();
+    }
+
+    /// Whether the router waits for that.
+    pub fn is_confirming(&self) -> bool {
+        let confirmation = self.state.confirmation.lock().unwrap();
+        confirmation.token.is_some() && !confirmation.done
     }
 
     fn monitor_line(&self, kind: &str, rest: &str) -> usize {
@@ -358,7 +467,8 @@ async fn serve_monitor(listener: TcpListener, state: Shared) {
 }
 
 // (service, id, version suffix, control path)
-const SERVICES: [(&str, &str, &str); 15] = [
+const SERVICES: [(&str, &str, &str); 16] = [
+    ("X_AVM-DE_Auth", "X_AVM-DE_Auth", "x_auth"),
     ("X_AVM-DE_HostFilter", "X_AVM-DE_HostFilter", "x_hostfilter"),
     ("DeviceInfo", "DeviceInfo", "deviceinfo"),
     (
@@ -564,6 +674,18 @@ fn parse_call(
     Some((kind.to_owned(), action.to_owned(), arguments))
 }
 
+/// The one that comes with a confirmation, from the head of the envelope.
+fn token(body: &str) -> Option<String> {
+    let document = roxmltree::Document::parse(body).ok()?;
+    let token = document
+        .descendants()
+        .find(|n| n.has_tag_name(("avm.de", "token")))?;
+    let head = token.parent()?;
+    (head.tag_name().name() == "Header")
+        .then(|| token.text().map(Into::into))
+        .flatten()
+}
+
 async fn control(
     State(state): State<Shared>,
     OriginalUri(uri): OriginalUri,
@@ -625,6 +747,41 @@ async fn control(
             state.sid
         )
     };
+    if kind.contains("X_AVM-DE_Auth") {
+        let mut confirmation = state.confirmation.lock().unwrap();
+        let known = confirmation.token.is_some() && token(&body) == confirmation.token;
+        return match action.as_str() {
+            "GetInfo" => reply(&[("NewEnabled", if confirmation.required { "1" } else { "0" })]),
+            "GetState" => reply(&[(
+                "NewState",
+                match (known, confirmation.done) {
+                    (true, true) => "authenticated",
+                    (true, false) => "waitingforauth",
+                    (false, _) => "stopped",
+                },
+            )]),
+            "SetConfig" if argument("NewAction") == "start" => {
+                let new = format!("{}-{}", random(), random());
+                confirmation.token = Some(new.clone());
+                confirmation.done = false;
+                reply(&[
+                    ("NewState", "waitingforauth"),
+                    ("NewToken", &new),
+                    ("NewMethods", "button,dtmf;*14711"),
+                ])
+            }
+            "SetConfig" if argument("NewAction") == "stop" => {
+                confirmation.token = None;
+                confirmation.done = false;
+                reply(&[
+                    ("NewState", "stopped"),
+                    ("NewToken", ""),
+                    ("NewMethods", ""),
+                ])
+            }
+            _ => fault(402),
+        };
+    }
     let https = state.ports.lock().unwrap().1;
     let owned = |name: &str| argument(name).to_owned();
     if let Some(result) = config::answer(
@@ -763,6 +920,101 @@ async fn control(
             } else {
                 messages[at].1 = argument("NewMarkedAsRead") == "0";
             }
+            reply(&[])
+        }
+        "X_AVM-DE_GetClients" => {
+            let phones = state.phones.lock().unwrap();
+            let list: String = phones.iter().map(sip::Phone::xml).collect();
+            reply(&[(
+                "NewX_AVM-DE_ClientList",
+                &format!("<X_AVM-DE_ClientList><List>{list}</List></X_AVM-DE_ClientList>"),
+            )])
+        }
+        "X_AVM-DE_GetClient3" => {
+            let phones = state.phones.lock().unwrap();
+            let wanted = argument("NewX_AVM-DE_ClientIndex");
+            match phones.iter().find(|p| p.index.to_string() == wanted) {
+                Some(phone) => reply(&[
+                    ("NewX_AVM-DE_ClientUsername", &phone.username),
+                    ("NewX_AVM-DE_ClientRegistrar", "127.0.0.1"),
+                    (
+                        "NewX_AVM-DE_ClientRegistrarPort",
+                        &state.sip_port.to_string(),
+                    ),
+                    ("NewX_AVM-DE_PhoneName", &phone.name),
+                    ("NewX_AVM-DE_InternalNumber", &phone.internal()),
+                ]),
+                None => fault(713),
+            }
+        }
+        "X_AVM-DE_SetClient4" => {
+            {
+                let mut confirmation = state.confirmation.lock().unwrap();
+                if confirmation.required
+                    && !(confirmation.done && token(&body) == confirmation.token)
+                {
+                    return fault(866);
+                }
+                confirmation.token = None;
+                confirmation.done = false;
+            }
+            let plain = |text: &str| {
+                text.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+            };
+            let (username, password) = (
+                argument("NewX_AVM-DE_ClientUsername"),
+                argument("NewX_AVM-DE_ClientPassword"),
+            );
+            let index: Option<u32> = argument("NewX_AVM-DE_ClientIndex").parse().ok();
+            let Some(index) = index.filter(|i| *i < 10) else {
+                return fault(402);
+            };
+            let mut phones = state.phones.lock().unwrap();
+            if !(4..=64).contains(&username.len())
+                || !(8..=64).contains(&password.len())
+                || !plain(username)
+                || !plain(password)
+                || phones
+                    .iter()
+                    .any(|p| p.username == username && p.index != index)
+            {
+                return fault(402);
+            }
+            let incoming = argument("NewX_AVM-DE_InComingNumbers");
+            let incoming = if incoming.is_empty() {
+                Vec::new()
+            } else {
+                let Ok(list) = roxmltree::Document::parse(incoming) else {
+                    return fault(402);
+                };
+                list.descendants()
+                    .filter(|n| n.has_tag_name("Number"))
+                    .filter_map(|n| n.text().map(Into::into))
+                    .collect()
+            };
+            let phone = sip::Phone {
+                index,
+                username: username.to_owned(),
+                password: password.to_owned(),
+                name: argument("NewX_AVM-DE_PhoneName").to_owned(),
+                id: argument("NewX_AVM-DE_ClientId").to_owned(),
+                outgoing: argument("NewX_AVM-DE_OutGoingNumber").to_owned(),
+                incoming,
+                owner: name.clone(),
+            };
+            phones.retain(|p| p.index != index);
+            let internal = phone.internal();
+            phones.push(phone);
+            reply(&[("NewX_AVM-DE_InternalNumber", &internal)])
+        }
+        "X_AVM-DE_DeleteClient" => {
+            let wanted = argument("NewX_AVM-DE_ClientIndex");
+            state
+                .phones
+                .lock()
+                .unwrap()
+                .retain(|p| p.index.to_string() != wanted);
             reply(&[])
         }
         "X_AVM-DE_DialGetConfig" => reply(&[(

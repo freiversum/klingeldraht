@@ -12,16 +12,18 @@ async fn main() -> std::io::Result<()> {
         49543 + offset,
         11012 + offset,
         15031 + offset,
+        15060 + offset,
         8,
     )
     .await?;
+    fake.require_confirmation();
     println!(
         "Pretend router on 127.0.0.1, HTTP {}, HTTPS {}, call monitor {}",
         fake.http_port, fake.https_port, fake.monitor_port
     );
     println!("Log in as jonas with {PASSWORD}");
     println!(
-        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"missed\" and a number for a call nobody heard, an empty line to hang up. Ctrl+D ends."
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, an empty line to hang up. Ctrl+D ends."
     );
     let mut lines = BufReader::new(stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -41,6 +43,14 @@ async fn main() -> std::io::Result<()> {
             }
             "no name" => {
                 fake.set_name("");
+                0
+            }
+            "confirm" => {
+                fake.confirm();
+                0
+            }
+            "end talk" => {
+                fake.end_talk();
                 0
             }
             "end" => fake.hang_up_dialled(),

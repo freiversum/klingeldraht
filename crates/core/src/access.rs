@@ -6,12 +6,13 @@
 
 use std::collections::HashMap;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tr064::{Fingerprint, SecretString};
 
 use crate::Error;
 
-const ATTRIBUTES: [(&str, &str); 1] = [("application", "de.linuxundich.Klingeldraht")];
+const ACCESS: &str = "de.linuxundich.Klingeldraht";
 
 /// Everything needed to log in again. `Debug` leaves out the password.
 #[derive(Clone, Serialize, Deserialize)]
@@ -62,48 +63,66 @@ impl Access {
         self.password.clone().into()
     }
 
+    pub(crate) fn plain_password(&self) -> &str {
+        &self.password
+    }
+
     pub fn fingerprint(&self) -> Result<Fingerprint, Error> {
         Ok(self.fingerprint.parse::<Fingerprint>()?)
     }
 
     /// Reads the login from the keyring.
     pub async fn load() -> Result<Option<Self>, Error> {
-        let keyring = open().await?;
-        let items = keyring
-            .search_items(&attributes())
-            .await
-            .map_err(keyring_error)?;
-        let Some(item) = items.first() else {
-            return Ok(None);
-        };
-        let secret = item.secret().await.map_err(keyring_error)?;
-        serde_json::from_slice(secret.as_bytes())
-            .map(Some)
-            .map_err(|_| Error::Keyring("the stored login is damaged".into()))
+        load(ACCESS).await
     }
 
     pub async fn store(&self) -> Result<(), Error> {
-        let secret = serde_json::to_vec(self).map_err(|e| Error::Keyring(e.to_string()))?;
-        open()
-            .await?
-            .create_item("Klingeldraht", &attributes(), secret, true)
-            .await
-            .map_err(keyring_error)
+        store(ACCESS, "Klingeldraht", self).await
     }
 
     /// Removes the login from the keyring. The router keeps its side until
     /// the user removes it there.
     pub async fn forget() -> Result<(), Error> {
-        open()
-            .await?
-            .delete(&attributes())
-            .await
-            .map_err(keyring_error)
+        forget(ACCESS).await
     }
 }
 
-fn attributes() -> HashMap<&'static str, &'static str> {
-    ATTRIBUTES.into()
+/// Reads something from the keyring. A search finds all items that have at
+/// least these attributes, so each kind needs a name of its own.
+pub(crate) async fn load<T: DeserializeOwned>(kind: &str) -> Result<Option<T>, Error> {
+    let keyring = open().await?;
+    let items = keyring
+        .search_items(&attributes(kind))
+        .await
+        .map_err(keyring_error)?;
+    let Some(item) = items.first() else {
+        return Ok(None);
+    };
+    let secret = item.secret().await.map_err(keyring_error)?;
+    serde_json::from_slice(secret.as_bytes())
+        .map(Some)
+        .map_err(|_| Error::Keyring("the stored login is damaged".into()))
+}
+
+pub(crate) async fn store(kind: &str, label: &str, value: &impl Serialize) -> Result<(), Error> {
+    let secret = serde_json::to_vec(value).map_err(|e| Error::Keyring(e.to_string()))?;
+    open()
+        .await?
+        .create_item(label, &attributes(kind), secret, true)
+        .await
+        .map_err(keyring_error)
+}
+
+pub(crate) async fn forget(kind: &str) -> Result<(), Error> {
+    open()
+        .await?
+        .delete(&attributes(kind))
+        .await
+        .map_err(keyring_error)
+}
+
+fn attributes(kind: &str) -> HashMap<&str, &str> {
+    [("application", kind)].into()
 }
 
 async fn open() -> Result<oo7::Keyring, Error> {
@@ -131,8 +150,8 @@ pub(crate) fn random(alphabet: &[u8], length: usize) -> String {
 }
 
 pub(crate) const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
-const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const DIGITS: &[u8] = b"0123456789";
+pub(crate) const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+pub(crate) const DIGITS: &[u8] = b"0123456789";
 const SPECIAL: &[u8] = b"-_.!";
 
 /// 32 characters, the most the router takes, with at least one of each kind

@@ -346,7 +346,7 @@ async fn ring_and_reconnect() {
     // The router restarts. The connection has to come back by itself.
     drop(fake);
     assert!(matches!(next().await, Update::Disconnected { .. }));
-    let _fake = FakeBox::start_on(ports.0, ports.1, ports.2, 0, 0)
+    let _fake = FakeBox::start_on(ports.0, ports.1, ports.2, 0, 0, 0)
         .await
         .unwrap();
     loop {
