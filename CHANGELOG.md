@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
   the router. Answer or ignore in the notification, a window for the call with mute,
   keypad, volume and choice of the headset, echo cancellation with speakers, and
   dialing without picking up a phone
+- Keep calls on this computer after the router has deleted them, off by default
+- Save the list of calls as CSV, and recordings of the answering machine as files
+- Several phone books: switch, create and delete them, choose one for a new contact
+- Import and export contacts as vCard files
+- Names from GNOME Contacts for numbers that the router does not know, off by default
 - Pause music while somebody is on the phone, off by default
 - Answering machine: listen, mark, delete
 - Phone book: search, create, edit and delete contacts, block and unblock numbers

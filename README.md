@@ -10,11 +10,13 @@ machine, send a fax and keep an eye on your home network.
 - **Calls:** a notification with the caller's name while the phone rings, even
   with the window closed. The list of calls can be searched and filtered, and
   the router dials for you, also from phone links on websites. See who is on the phone and for how long, and which
-  calls you missed while the computer was off.
+  calls you missed while the computer was off. If you want, calls stay here after the
+  router has deleted them.
 - **Phone on the computer:** take and make calls with a headset or the speakers, as an
   IP phone of your router.
 - **Answering machine:** listen to, mark and delete messages.
-- **Phone book:** search and edit contacts, block numbers.
+- **Phone book:** search and edit contacts in all phone books of the router, import and
+  export vCard files, block numbers. Names can also come from GNOME Contacts.
 - **Fax:** read received faxes, and send PDF files from the app or from any
   program through the printer "Klingeldraht Fax".
 - **Devices:** see what is connected, at which repeater, and how well. Block the

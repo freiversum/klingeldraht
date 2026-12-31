@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use fake_box::{FakeBox, PASSWORD};
+use klingeldraht_core::phonebook::{Contact, Number};
 use klingeldraht_core::service::{self, Command, Monitor, Notice, Ringing};
 use klingeldraht_core::{Access, Endpoint, Router};
 use tokio::sync::mpsc;
@@ -132,6 +133,42 @@ async fn rings_with_a_name_and_ends() {
     service
         .next(|n| matches!(n, Notice::Loaded(_)).then_some(()))
         .await;
+}
+
+#[tokio::test]
+async fn names_from_elsewhere() {
+    let fake = FakeBox::start().await.unwrap();
+    let mut service = Service::start(access(&fake).await);
+    service.ready().await;
+    let contact = |name: &str, number: &str| Contact {
+        book: None,
+        id: None,
+        name: name.into(),
+        numbers: vec![Number {
+            kind: "home".into(),
+            number: number.into(),
+        }],
+    };
+    let names = vec![
+        contact("Klempnerei", "+49 221 4710233"),
+        contact("Nicht der", "030 23125014"),
+    ];
+    service.commands.send(Command::Names(names)).await.unwrap();
+    let calls = service
+        .next(|n| match n {
+            Notice::Loaded(data) => Some(data.calls),
+            _ => None,
+        })
+        .await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.name.as_deref() == Some("Klempnerei"))
+    );
+    // The phone book of the router wins.
+    assert!(!calls.iter().any(|c| c.name.as_deref() == Some("Nicht der")));
+    fake.ring("02214710233");
+    assert_eq!(service.ringing().await.name.as_deref(), Some("Klempnerei"));
 }
 
 #[tokio::test]

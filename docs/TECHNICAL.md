@@ -159,6 +159,20 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - Sound runs on a thread of its own, because opening a device can take a while
 - `KLINGELDRAHT_SILENT=1` keeps calls silent, with invented devices, for tests
 
+## Calls and contacts on this computer
+
+- The archive is `calls.json` in `~/.local/share/klingeldraht`, readable only by you and
+  not encrypted. It exists only if *Keep Calls* is on. Switching that off hides it,
+  *Delete Archive…* in the menu of the calls removes it. Disconnecting from the router
+  keeps it. A call is known by its date and id, because the router counts from the start
+  again after its list was deleted. Recordings and faxes stay on the router.
+- Names come from the phone books of the router first, then from GNOME Contacts. Those are
+  read over D-Bus from Evolution Data Server, never written, at the start and when the
+  window opens after five minutes. An archived call keeps the name it had.
+- An import leaves out a contact if one with the same name already has all its numbers.
+- `BOOKS=1 build-aux/ui-test/run.sh` uses the real Evolution Data Server with an invented
+  contact in a session of its own, so it has to be installed for the test.
+
 ## Notifications
 
 GNOME only shows them for apps with an installed desktop file, whose `Exec` can be

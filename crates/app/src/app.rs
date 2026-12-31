@@ -9,7 +9,9 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use chrono::Local;
 use gtk::{gio, glib};
+use klingeldraht_core::archive::Archive as CallArchive;
 use klingeldraht_core::calls::Call;
 use klingeldraht_core::config::{Basics, System};
 use klingeldraht_core::desk::Desk;
@@ -35,6 +37,7 @@ use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
 use crate::text::{self, fill, t};
 use crate::vpn::{self, Vpn};
+use crate::{address_book, books};
 use crate::{
     config, contacts, device, fax, fax_test, messages, notify, printer, settings, setup, wifi,
 };
@@ -107,6 +110,9 @@ pub struct Home {
 /// Nobody lets the own phone ring longer than this.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// GNOME Contacts do not change often.
+const NAMES_INTERVAL: Duration = Duration::from_secs(300);
+
 /// Until an installation has surely finished.
 const UPDATE_DELAY: Duration = Duration::from_secs(3);
 
@@ -145,6 +151,8 @@ pub struct State {
     pub host: String,
     pub monitor: Option<Monitor>,
     pub data: Option<Data>,
+    /// Calls that only the archive has.
+    pub older: Vec<Call>,
     pub error: Option<Error>,
     pub home: Option<Home>,
     pub home_failed: bool,
@@ -213,6 +221,10 @@ pub struct App {
     /// What to run after the end, to go on as the updated program.
     successor: RefCell<Option<Program>>,
     faxes: RefCell<Archive>,
+    /// `None` if the file cannot be read.
+    calls: RefCell<Option<CallArchive>>,
+    /// When GNOME Contacts were asked for names.
+    names_at: Cell<Option<Instant>>,
     missed: RefCell<Missed>,
     music: Rc<Music>,
     dial_turn: Cell<u32>,
@@ -260,6 +272,12 @@ impl App {
             program: RefCell::default(),
             successor: RefCell::default(),
             faxes: RefCell::new(Archive::open(&glib::user_data_dir().join("klingeldraht"))),
+            calls: RefCell::new(
+                CallArchive::open(&glib::user_data_dir().join("klingeldraht"))
+                    .inspect_err(|e| eprintln!("klingeldraht: archive: {e}"))
+                    .ok(),
+            ),
+            names_at: Cell::default(),
             missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
             music: Rc::default(),
             dial_turn: Cell::default(),
@@ -373,7 +391,16 @@ impl App {
                     }
                 })
                 .build();
-            self.application.add_action_entries([backup]);
+            let app = self.clone();
+            let import = gio::ActionEntry::builder("test-import")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(move |_: &adw::Application, _, path| {
+                    if let Some(path) = path.and_then(glib::Variant::get::<String>) {
+                        books::import(&app, path.into());
+                    }
+                })
+                .build();
+            self.application.add_action_entries([backup, import]);
         }
         self.application
             .set_accels_for_action("app.refresh", &["F5", "<primary>r"]);
@@ -529,6 +556,7 @@ impl App {
             }
         });
         phone::load(self);
+        self.load_names();
         self.follow_devices();
         self.update_hold();
         self.refresh(true);
@@ -1546,10 +1574,130 @@ impl App {
             }
         }
         if lists {
+            self.keep_calls();
             self.report_faxes();
             self.report_missed();
         }
         self.refresh(lists);
+    }
+
+    /// Takes the list of the router over into the archive, if wanted.
+    fn keep_calls(&self) {
+        let mut state = self.state.borrow_mut();
+        let state = &mut *state;
+        state.older.clear();
+        let (Some(data), Some(archive)) = (&state.data, &mut *self.calls.borrow_mut()) else {
+            return;
+        };
+        if settings::keep_calls() {
+            if let Err(e) = archive.keep(&data.calls) {
+                eprintln!("klingeldraht: archive: {e}");
+            }
+            state.older = archive.older(&data.calls);
+        }
+    }
+
+    /// The archive was switched on or off, or deleted.
+    pub fn update_archive(&self) {
+        if settings::keep_calls() && self.calls.borrow().is_none() {
+            self.toast(&t("The archive cannot be read"));
+        }
+        self.keep_calls();
+        self.refresh(true);
+    }
+
+    fn delete_archive(self: &Rc<Self>) {
+        let app = self.clone();
+        self.ask(
+            &t("Delete Archive?"),
+            &t("Calls that the router no longer has are gone for good. Its own list stays."),
+            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
+            move || {
+                let result = app.calls.borrow_mut().as_mut().map(CallArchive::delete);
+                match result {
+                    Some(Err(e)) => app.toast(&fill(&t("Not deleted: {}"), &e.to_string())),
+                    _ => app.toast(&t("Archive deleted")),
+                }
+                app.update_archive();
+            },
+        );
+    }
+
+    /// Asks GNOME Contacts for names, or forgets them.
+    pub fn load_names(self: &Rc<Self>) {
+        let on = settings::gnome_names();
+        self.names_at.set(on.then(Instant::now));
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let contacts = if on {
+                match address_book::contacts().await {
+                    Ok(contacts) => contacts,
+                    Err(e) => return eprintln!("klingeldraht: address book: {}", e.message()),
+                }
+            } else {
+                Vec::new()
+            };
+            // Switched meanwhile.
+            if settings::gnome_names() == on
+                && let Some(commands) = &*app.commands.borrow()
+            {
+                let _ = commands.try_send(Command::Names(contacts));
+            }
+        });
+    }
+
+    /// The phone book in sight, else the first one.
+    pub fn selected_book(&self) -> Option<u32> {
+        let window = self.window.borrow();
+        window
+            .as_ref()
+            .and_then(|w| w.shell.contacts.book())
+            .or_else(|| Some(self.state.borrow().data.as_ref()?.books.first()?.id))
+    }
+
+    /// Asks where to, and writes it there.
+    pub fn save_file(self: &Rc<Self>, name: &str, content: Vec<u8>, success: String) {
+        let app = self.clone();
+        let write = move |file: gio::File| {
+            file.replace_contents_async(
+                content,
+                None,
+                false,
+                // Names and numbers are only for the user's own eyes.
+                gio::FileCreateFlags::PRIVATE,
+                gio::Cancellable::NONE,
+                move |result| match result {
+                    Ok(_) => app.toast(&success),
+                    Err((_, e)) => app.toast(&fill(&t("Not saved: {}"), e.message())),
+                },
+            );
+        };
+        // For the test, which has no file dialog.
+        #[cfg(debug_assertions)]
+        if let Some(folder) = std::env::var_os("KLINGELDRAHT_SAVE") {
+            return write(gio::File::for_path(folder).child(name));
+        }
+        let dialog = gtk::FileDialog::builder().initial_name(name).build();
+        dialog.save(
+            self.window().as_ref(),
+            gio::Cancellable::NONE,
+            move |file| {
+                if let Ok(file) = file {
+                    write(file);
+                }
+            },
+        );
+    }
+
+    fn save_message(self: &Rc<Self>, message: Message) {
+        let name = messages::file_name(&message);
+        self.request(
+            move |router| async move { router.recording(&message).await },
+            move |app, result| match result {
+                Ok(wav) => app.save_file(&name, wav, t("Recording saved")),
+                Err(e) => app.toast(&text::error(&e)),
+            },
+        );
     }
 
     fn report_faxes(&self) {
@@ -1585,6 +1733,10 @@ impl App {
             window.shell.update_talks(&state);
             if lists {
                 window.shell.update_faxes(&state, &self.faxes.borrow());
+                let archive = self.calls.borrow();
+                window
+                    .shell
+                    .update_archive(archive.as_ref().is_some_and(|a| !a.is_empty()));
             }
         }
         drop(state);
@@ -1634,6 +1786,14 @@ impl App {
         }
         if let Some(window) = &*self.window.borrow() {
             window.window.present();
+        }
+        // Somebody may have been added since.
+        if self
+            .names_at
+            .get()
+            .is_some_and(|at| at.elapsed() > NAMES_INTERVAL)
+        {
+            self.load_names();
         }
     }
 
@@ -1799,6 +1959,24 @@ impl App {
             entry("delete-contact", Some("(uu)"), |app, target| {
                 if let Some(contact) = app.contact(target) {
                     app.delete_contact(contact);
+                }
+            }),
+            entry("import-contacts", None, |app, _| books::choose_file(app)),
+            entry("export-contacts", None, |app, _| books::export(app)),
+            entry("new-book", None, |app, _| books::add(app)),
+            entry("delete-book", None, |app, _| books::delete(app)),
+            entry("export-calls", None, |app, _| {
+                let table = match &*app.window.borrow() {
+                    Some(window) => window.shell.calls.table(),
+                    None => return,
+                };
+                let name = format!("{} {}.csv", t("Calls"), Local::now().format("%F"));
+                app.save_file(&name, table.into_bytes(), t("Calls saved"));
+            }),
+            entry("delete-archive", None, |app, _| app.delete_archive()),
+            entry("save-message", Some("(uu)"), |app, target| {
+                if let Some(message) = app.message(target) {
+                    app.save_message(message);
                 }
             }),
             entry("join-by-button", None, |app, _| wifi::join_by_button(app)),
@@ -2044,7 +2222,7 @@ impl App {
     }
 
     /// Changes something on the router and reads everything again.
-    fn change<F, W>(self: &Rc<Self>, success: String, work: W)
+    pub fn change<F, W>(self: &Rc<Self>, success: String, work: W)
     where
         F: Future<Output = Result<(), Error>> + Send,
         W: FnOnce(Router) -> F + Send + 'static,

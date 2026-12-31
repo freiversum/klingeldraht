@@ -9,7 +9,7 @@ use klingeldraht_core::family;
 use klingeldraht_core::hosts::{self, Link};
 use klingeldraht_core::internet::{self, Carrier, Line};
 use klingeldraht_core::monitor::{self, Event, Update};
-use klingeldraht_core::phonebook::Number;
+use klingeldraht_core::phonebook::{Book, Number};
 use klingeldraht_core::router::Woken;
 use klingeldraht_core::wlan::{Band, Wps};
 use klingeldraht_core::{Access, Endpoint, Error, Fingerprint, Router};
@@ -421,7 +421,7 @@ async fn changes_the_phone_book() {
         number: number.into(),
     };
     router
-        .add_contact("Möbel & <Co>", &[number("work", "0221 4710233")])
+        .add_contact(0, "Möbel & <Co>", &[number("work", "0221 4710233")])
         .await
         .unwrap();
     let find = async |name: &str| {
@@ -450,6 +450,26 @@ async fn changes_the_phone_book() {
     ));
     router.delete_contact(&edited).await.unwrap();
     assert!(find("Marlene Vogt-Lindner").await.is_none());
+
+    router.add_book("Chor & Co").await.unwrap();
+    let (books, _) = router.phone_books().await.unwrap();
+    let names: Vec<_> = books.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["Familie", "Verein", "Chor & Co"]);
+    router
+        .add_contact(books[2].id, "Alt", &[number("home", "1")])
+        .await
+        .unwrap();
+    let other = Book {
+        name: "Verein".into(),
+        ..books[2]
+    };
+    assert!(matches!(
+        router.delete_book(&other).await,
+        Err(Error::Changed)
+    ));
+    router.delete_book(&books[2]).await.unwrap();
+    assert!(find("Alt").await.is_none());
+    assert!(router.delete_book(&books[0]).await.is_err());
 }
 
 #[tokio::test]

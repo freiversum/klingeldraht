@@ -722,6 +722,15 @@ impl Form {
         }
     }
 
+    pub fn is_open(&self) -> bool {
+        self.dialog.is_mapped()
+    }
+
+    /// Whether there is something to do at all.
+    pub fn allow(&self, on: bool) {
+        self.save.set_sensitive(on);
+    }
+
     pub fn close(&self) {
         self.dialog.close();
     }

@@ -2,6 +2,7 @@
 //! the numbers.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -11,7 +12,7 @@ use crate::calls::{Call, Kind, Medium};
 use crate::messages::{Machine, Message};
 use crate::monitor::{self, Event, Update};
 use crate::number::Region;
-use crate::phonebook::{Contact, Directory};
+use crate::phonebook::{Book, Contact, Directory};
 use crate::{Access, Error, Router};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub struct Data {
     pub machines: Vec<Machine>,
     /// Newest first.
     pub messages: Vec<Message>,
+    pub books: Vec<Book>,
     pub contacts: Vec<Contact>,
     pub blocked: Vec<Contact>,
     /// The own numbers.
@@ -84,8 +86,10 @@ pub struct Data {
     pub region: Region,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    /// Contacts from elsewhere, for numbers the router has no name for.
+    Names(Vec<Contact>),
     /// Read everything again, after a change on the router.
     Refresh,
     /// Connect again at once, for example after a suspend.
@@ -144,20 +148,34 @@ struct Loaded {
     names: Directory,
 }
 
-async fn load(access: &Access, delay: Duration) -> Result<Loaded, Error> {
+async fn load(access: &Access, delay: Duration, others: &[Contact]) -> Result<Loaded, Error> {
     tokio::time::sleep(delay).await;
     let router = Router::open(access).await?;
-    let calls = router.calls().await?;
+    let mut calls = router.calls().await?;
     // The rest is a bonus: some routers have no answering machine, and the
     // call list is of use without names, too.
     let region = router.region().await.unwrap_or_default();
-    let contacts = router.contacts().await.unwrap_or_default();
-    let mut names = Directory::new(region.clone(), &contacts);
+    let (books, contacts) = router.phone_books().await.unwrap_or_default();
+    let mut names = Directory::new(region.clone(), contacts.iter().chain(others));
     names.learn(&calls);
+    for call in calls.iter_mut().filter(|c| c.name.is_none()) {
+        call.name = call
+            .number
+            .as_deref()
+            .and_then(|n| names.name(n))
+            .map(Into::into);
+    }
     let machines = router.machines().await.unwrap_or_default();
     let mut messages = Vec::new();
     for machine in &machines {
         messages.extend(router.messages(machine.index).await.unwrap_or_default());
+    }
+    for message in messages.iter_mut().filter(|m| m.name.is_none()) {
+        message.name = message
+            .number
+            .as_deref()
+            .and_then(|n| names.name(n))
+            .map(Into::into);
     }
     messages.sort_by_key(|m| std::cmp::Reverse(m.date));
     Ok(Loaded {
@@ -166,6 +184,7 @@ async fn load(access: &Access, delay: Duration) -> Result<Loaded, Error> {
             calls,
             machines,
             messages,
+            books,
             contacts,
             blocked: router.blocked().await.unwrap_or_default(),
             numbers: router.numbers().await.unwrap_or_default(),
@@ -192,11 +211,13 @@ pub async fn run(
     };
     let (loaded_sender, mut loaded) = mpsc::channel(4);
     let mut loading = 0u32;
+    let others = Mutex::new(Arc::<[Contact]>::from([]));
     let reload = |delay, loading: &mut u32| {
         *loading += 1;
         let (access, sender) = (access.clone(), loaded_sender.clone());
+        let others = others.lock().expect("no panic").clone();
         tokio::spawn(async move {
-            let _ = sender.send(load(&access, delay).await).await;
+            let _ = sender.send(load(&access, delay, &others).await).await;
         });
     };
 
@@ -221,6 +242,17 @@ pub async fn run(
         tokio::select! {
             command = commands.recv() => match command {
                 None => return,
+                Some(Command::Names(contacts)) => {
+                    let new = {
+                        let mut others = others.lock().expect("no panic");
+                        let new = **others != *contacts;
+                        *others = contacts.into();
+                        new
+                    };
+                    if new && !blocked {
+                        reload(Duration::ZERO, &mut loading);
+                    }
+                }
                 Some(Command::Refresh) => {
                     if !blocked {
                         reload(Duration::ZERO, &mut loading);

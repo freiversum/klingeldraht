@@ -219,14 +219,19 @@ pub fn secret(name: &str, value: &str) -> adw::ActionRow {
     row
 }
 
-pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
-    let (icon, kind) = match (call.kind, call.medium) {
+/// Icon and name of what happened.
+pub fn call_kind(call: &Call) -> (&'static str, String) {
+    match (call.kind, call.medium) {
         (Kind::Missed, _) => ("call-missed-symbolic", t("Missed")),
         (Kind::Rejected, _) => ("call-stop-symbolic", t("Rejected")),
         (Kind::Outgoing | Kind::ActiveOutgoing, _) => ("call-outgoing-symbolic", t("Outgoing")),
         (_, Medium::AnsweringMachine) => ("call-missed-symbolic", t("Answering machine")),
         _ => ("call-incoming-symbolic", t("Incoming")),
-    };
+    }
+}
+
+pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
+    let (icon, kind) = call_kind(call);
     let title = call
         .name
         .clone()

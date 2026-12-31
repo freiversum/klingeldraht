@@ -826,6 +826,162 @@ def phone():
     see("Mit Headset oder Lautsprecher")
 
 
+CARDS = """BEGIN:VCARD
+VERSION:3.0
+FN:Jonas Albrecht
+TEL;TYPE=CELL:0171 3920021
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Fahrradladen Speiche
+TEL;TYPE=WORK:040 66969-133
+END:VCARD
+BEGIN:VCARD
+VERSION:2.1
+N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Kr=C3=BCger;Ida
+TEL;CELL:+49 171 3920044
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Ohne Nummer
+EMAIL:ohne@example.org
+END:VCARD
+"""
+
+
+def address_book():
+    """Puts an invented contact in the address book of this session."""
+    eds = "org.gnome.evolution.dataserver"
+
+    def call(name, path, method, arguments=None):
+        return bus.call_sync(name, path, method.rpartition(".")[0], method.rpartition(".")[2],
+                             arguments, None, 0, 20000, None).unpack()
+
+    path, name = call(f"{eds}.AddressBook10", "/org/gnome/evolution/dataserver/AddressBookFactory",
+                      f"{eds}.AddressBookFactory.OpenAddressBook", GLib.Variant("(s)", ("system-address-book",)))
+    call(name, path, f"{eds}.AddressBook.Open")
+    card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Klempnerei Rohrbach\r\nTEL;TYPE=WORK:0221 47102-33\r\nEND:VCARD"
+    call(name, path, f"{eds}.AddressBook.CreateContacts", GLib.Variant("(asu)", ([card], 0)))
+    call(name, path, f"{eds}.AddressBook.Close")
+
+
+def books():
+    home = os.environ["HOME"]
+    file = f"{home}/kontakte.vcf"
+    open(file, "w").write(CARDS)
+    go("Telefonbuch")
+    see("Jonas Albrecht")
+    gone("Marlene Vogt")
+    node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
+    see("Als vCard exportieren …")
+    gone("Telefonbuch löschen …")
+    shot("100-menu")
+    key(0xFF1B)
+    time.sleep(0.5)
+    press("Verein")
+    see("Marlene Vogt")
+    press("Familie")
+    see("Jonas Albrecht")
+    shot("101-books")
+
+    action("test-import", GLib.Variant("s", file))
+    see("2 neue Kontakte")
+    see("Aus kontakte.vcf. 1 steht schon im Telefonbuch und wird ausgelassen. 1 hat keine Rufnummer.")
+    shot("102-import")
+    press("Importieren")
+    see("2 Kontakte importiert")
+    see("Ida Krüger")
+    see("Mobil · +49 171 3920044")
+    action("test-import", GLib.Variant("s", file))
+    see("0 neue Kontakte")
+    assert not node("Importieren", "button").get_state_set().contains(Atspi.StateType.SENSITIVE)
+    close()
+
+    action("add-contact", GLib.Variant("s", "02214710299"))
+    see("Rufnummern")
+    shot("103-new-contact")
+    close()
+    action("export-contacts")
+    see("Kontakte gespeichert")
+    saved = open(f"{home}/Familie.vcf").read()
+    assert "FN:Ida Krüger" in saved and "Marlene" not in saved and "TEL;TYPE=CELL,VOICE:+49 171 3920021" in saved
+    assert os.stat(f"{home}/Familie.vcf").st_mode & 0o777 == 0o600
+
+    action("new-book")
+    see("Neues Telefonbuch")
+    press("Anlegen")
+    see("Gib einen Namen ein.")
+    write("Name", "Nachbarschaftshilfe")
+    shot("104-new-book")
+    press("Anlegen")
+    see("Telefonbuch angelegt")
+    press("Nachbarschaftshilfe")
+    see("Das Telefonbuch ist leer")
+    shot("105-three-books")
+    press("Verein")
+    see("Marlene Vogt")
+    action("delete-book")
+    see("„Verein“ löschen?")
+    see("Auch 1 Kontakt darin wird gelöscht.")
+    shot("106-delete-book")
+    press("Löschen")
+    see("Telefonbuch gelöscht")
+    gone("Verein")
+    see("Jonas Albrecht")
+
+    address_book()
+    preferences()
+    press("Telefon")
+    see("Anrufe und Namen")
+    see("Namen aus GNOME-Kontakten")
+    switch("Anrufe behalten")
+    switch("Namen aus GNOME-Kontakten")
+    # The focus brings them in sight.
+    for _ in range(25):
+        focus = next((n for n in nodes() if n.get_state_set().contains(Atspi.StateType.FOCUSED)), None)
+        if focus and focus.get_name() == "Namen aus GNOME-Kontakten":
+            break
+        key(0xFF09)
+        time.sleep(0.05)
+    time.sleep(0.5)
+    shot("107-preferences")
+    close("Anrufe und Namen")
+    go("Anrufe")
+    see("Klempnerei Rohrbach")
+    node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
+    see("Archiv löschen …")
+    shot("108-calls-menu")
+    key(0xFF1B)
+    time.sleep(0.5)
+    print("forget", file=fake)
+    print("missed 04066969118", file=fake)
+    action("refresh")
+    node("04066969118", "list item")  # its phone book is gone
+    see("Eingehend · 01713920021 · 4 Min.")
+    shot("109-archive")
+    action("export-calls")
+    see("Anrufe gespeichert")
+    table = open(f"{home}/{time.strftime('Anrufe %Y-%m-%d.csv')}", encoding="utf-8-sig", newline="").read()
+    assert table.startswith("Datum,Art,Name,Nummer,Eigene Nummer,Telefon,Minuten\r\n"), table
+    assert ",Eingehend,Jonas Albrecht,01713920021,4711,Mobilteil 1,4\r\n" in table, table
+    archive = f"{os.environ['XDG_DATA_HOME']}/klingeldraht/calls.json"
+    assert os.stat(archive).st_mode & 0o777 == 0o600
+    action("delete-archive")
+    see("Archiv löschen?")
+    shot("110-delete-archive")
+    press("Löschen")
+    see("Archiv gelöscht")
+    gone("Eingehend · 01713920021 · 4 Min.")
+    node("04066969118", "list item")  # its phone book is gone
+
+    go("Anrufbeantworter")
+    see("Jonas Albrecht")
+    action("save-message", GLib.Variant("(uu)", (0, 3)))
+    see("Aufnahme gespeichert")
+    found = [n for n in os.listdir(home) if n.startswith("Aufnahme ") and n.endswith("Praxis Dr. Lindner.wav")]
+    assert found and open(f"{home}/{found[0]}", "rb").read(4) == b"RIFF", os.listdir(home)
+
+
 def contacts():
     action("add-contact", GLib.Variant("s", "02214710233"))
     see("Rufnummern")
@@ -895,8 +1051,12 @@ def pages():
     press("Hinweis schließen")
     gone("Die Box hat das letzte Fax nicht abgelegt")
     go("Telefonbuch")
-    see("Privat · 040 66969-118")
+    see("Jonas Albrecht")
     shot("8-contacts")
+    press("Verein")
+    see("Privat · 040 66969-118")
+    press("Familie")
+    see("Jonas Albrecht")
     if not os.environ.get("LOOK"):
         contacts()
     else:
@@ -974,7 +1134,7 @@ see("Benutzername oder Kennwort ist falsch.")
 shot("2-wrong-password")
 password("Beispiel-1")
 press("Verbinden")
-if os.environ.get("LOOK") and not any(map(os.environ.get, ("VPN", "PHONE"))):  # only the pages, with the call monitor off
+if os.environ.get("LOOK") and not any(map(os.environ.get, ("VPN", "PHONE", "BOOKS"))):  # only the pages, with the call monitor off
     see("#96*5*")
     shot("3-monitor-off")
     press("Später einrichten")
@@ -1017,13 +1177,18 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN", "PHONE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN", "PHONE", "BOOKS"))):
     pages()
     action("quit")
     app.wait(5)
     sys.exit()
 if os.environ.get("PHONE"):
     phone()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("BOOKS"):
+    books()
     action("quit")
     app.wait(5)
     sys.exit()
@@ -1139,7 +1304,7 @@ time.sleep(0.3)
 app = subprocess.Popen([installed, "--background"])
 until(running, "not started")
 note("AddNotification", "2 verpasste Anrufe", since)
-note("AddNotification", "03023125014, 02214710233", since)
+note("AddNotification", "Praxis Dr. Lindner, 02214710233", since)
 assert not texts(), texts()
 ok("starts in the background")
 since = len(notes())

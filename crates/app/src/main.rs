@@ -1,4 +1,6 @@
+mod address_book;
 mod app;
+mod books;
 mod calls;
 mod config;
 mod contacts;

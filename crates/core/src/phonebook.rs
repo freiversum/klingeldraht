@@ -22,6 +22,44 @@ pub struct Number {
     pub number: String,
 }
 
+/// A phone book of the router.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Book {
+    pub id: u32,
+    pub name: String,
+}
+
+/// The contacts of a file that are not in the phone book yet, each once.
+pub fn missing(region: &Region, have: &[Contact], file: &[Contact]) -> Vec<Contact> {
+    let key = |c: &Contact| {
+        let mut numbers: Vec<_> = c
+            .numbers
+            .iter()
+            .map(|n| {
+                region
+                    .normalize(&n.number)
+                    .unwrap_or_else(|| n.number.clone())
+            })
+            .collect();
+        numbers.sort();
+        numbers.dedup();
+        (c.name.trim().to_lowercase(), numbers)
+    };
+    let mut known: Vec<_> = have.iter().map(key).collect();
+    let mut new = Vec::new();
+    for contact in file {
+        let (name, numbers) = key(contact);
+        let twice = known
+            .iter()
+            .any(|(n, all)| *n == name && numbers.iter().all(|n| all.contains(n)));
+        if !twice {
+            known.push((name, numbers));
+            new.push(contact.clone());
+        }
+    }
+    new
+}
+
 pub fn parse(document: &str) -> Result<Vec<Contact>, Error> {
     let document = roxmltree::Document::parse(document)?;
     Ok(document
@@ -294,6 +332,25 @@ mod tests {
             edit(&new, &old, "E", &numbers),
             Err(Error::Changed)
         ));
+    }
+
+    #[test]
+    fn only_missing_ones() {
+        let contact = |name: &str, numbers: &[&str]| Contact {
+            book: None,
+            id: None,
+            name: name.into(),
+            numbers: numbers.iter().map(|n| number("home", n)).collect(),
+        };
+        let have = [contact("Jonas", &["+49 171 1", "030 2"])];
+        let file = [
+            contact("jonas ", &["0171/1"]),
+            contact("Jonas", &["0171 1", "030 3"]),
+            contact("Marlene", &["040 4"]),
+            contact("Marlene", &["040-4"]),
+        ];
+        let new = missing(&Region::default(), &have, &file);
+        assert_eq!(new, file[1..3]);
     }
 
     #[test]

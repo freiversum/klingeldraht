@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::gio;
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
 use crate::app::State;
@@ -24,6 +25,55 @@ pub struct Calls {
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     calls: RefCell<Option<Vec<Call>>>,
     limit: Cell<usize>,
+    menu: gtk::MenuButton,
+}
+
+fn csv<'a>(calls: impl Iterator<Item = &'a Call>) -> String {
+    let head = [
+        t("Date"),
+        t("Kind"),
+        t("Name"),
+        t("Number"),
+        t("Own Number"),
+        t("Phone"),
+        t("Minutes"),
+    ];
+    let mut out = String::from("\u{feff}");
+    let mut line = |cells: &[String]| {
+        let cells: Vec<_> = cells.iter().map(|c| cell(c)).collect();
+        out.push_str(&cells.join(","));
+        out.push_str("\r\n");
+    };
+    line(&head);
+    for call in calls {
+        let text = |t: &Option<String>| t.clone().unwrap_or_default();
+        line(&[
+            call.date
+                .map(|d| d.format("%F %H:%M").to_string())
+                .unwrap_or_default(),
+            rows::call_kind(call).1,
+            text(&call.name),
+            text(&call.number),
+            text(&call.line),
+            text(&call.device),
+            call.minutes.to_string(),
+        ]);
+    }
+    out
+}
+
+/// Quoted if needed. A name must not become a formula in a spreadsheet.
+fn cell(text: &str) -> String {
+    let formula = text.starts_with(['=', '@', '-', '+', '\t'])
+        && !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-/()*#".contains(c));
+    let text = format!("{}{text}", if formula { "'" } else { "" });
+    if text.contains(['"', ',', '\n', '\r', ';']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text
+    }
 }
 
 impl Calls {
@@ -31,6 +81,11 @@ impl Calls {
         let search = rows::search_button();
         let header = adw::HeaderBar::new();
         header.pack_start(&search);
+        let menu = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text(t("More Options"))
+            .build();
+        header.pack_end(&menu);
         header.pack_end(
             &gtk::Button::builder()
                 .icon_name("call-start-symbolic")
@@ -73,7 +128,9 @@ impl Calls {
             groups: RefCell::default(),
             calls: RefCell::default(),
             limit: Cell::new(STEP),
+            menu,
         });
+        this.update_archive(false);
         let weak = Rc::downgrade(&this);
         this.entry.connect_search_changed(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -96,9 +153,29 @@ impl Calls {
         self.talks.update(state);
     }
 
-    pub fn update(self: &Rc<Self>, calls: &[Call]) {
-        self.calls.replace(Some(calls.to_vec()));
+    pub fn update_archive(&self, filled: bool) {
+        let menu = gio::Menu::new();
+        menu.append(Some(&t("Export as CSV…")), Some("app.export-calls"));
+        if filled {
+            let section = gio::Menu::new();
+            section.append(Some(&t("Delete Archive…")), Some("app.delete-archive"));
+            menu.append_section(None, &section);
+        }
+        self.menu.set_menu_model(Some(&menu));
+    }
+
+    /// `older` are those only the archive has.
+    pub fn update(self: &Rc<Self>, calls: &[Call], older: &[Call]) {
+        let mut calls = [calls, older].concat();
+        calls.sort_by_key(|c| std::cmp::Reverse(c.date));
+        self.calls.replace(Some(calls));
         self.fill();
+    }
+
+    /// The calls that search and filter leave, as a table for other programs.
+    pub fn table(&self) -> String {
+        let calls = self.calls.borrow();
+        csv(calls.iter().flatten().filter(|c| self.wanted(c)))
     }
 
     fn wanted(&self, call: &Call) -> bool {
@@ -169,5 +246,23 @@ impl Calls {
             self.content.add(group);
         }
         self.groups.replace(groups);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cell;
+
+    #[test]
+    fn cells() {
+        for (text, wanted) in [
+            ("Jonas", "Jonas"),
+            ("+49 171", "+49 171"),
+            ("A, \"B\"", "\"A, \"\"B\"\"\""),
+            ("=1+1", "'=1+1"),
+            ("-Chef-", "'-Chef-"),
+        ] {
+            assert_eq!(cell(text), wanted);
+        }
     }
 }

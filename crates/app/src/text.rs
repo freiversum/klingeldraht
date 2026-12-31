@@ -34,6 +34,11 @@ pub fn fill(template: &str, value: &str) -> String {
     template.replacen("{}", value, 1)
 }
 
+/// One or many, as the language has it.
+pub fn nt(one: &str, many: &str, count: usize) -> String {
+    ngettext(one, many, count as u32)
+}
+
 pub fn error(error: &Error) -> String {
     match error {
         Error::Unreachable(_) | Error::Io(_) => t("The router cannot be reached."),

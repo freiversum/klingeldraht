@@ -65,7 +65,8 @@ pub(crate) fn remove(file: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn save(file: &Path, content: &impl serde::Serialize) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if let Some(folder) = file.parent() {
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -74,7 +75,14 @@ pub(crate) fn save(file: &Path, content: &impl serde::Serialize) -> io::Result<(
     }
     // Never leaves half a file behind.
     let part = file.with_extension("part");
-    std::fs::write(&part, serde_json::to_vec(content)?)?;
+    // The mode only counts for a new file.
+    remove(&part)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&part)?
+        .write_all(&serde_json::to_vec(content)?)?;
     std::fs::rename(part, file)
 }
 

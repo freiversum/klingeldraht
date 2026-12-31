@@ -37,10 +37,10 @@ pub struct Shell {
     unheard: gtk::Label,
     unseen: gtk::Label,
     home: Home,
-    calls: Rc<Calls>,
+    pub calls: Rc<Calls>,
     pub messages: Rc<Messages>,
     faxes: Faxes,
-    contacts: Rc<Contacts>,
+    pub contacts: Rc<Contacts>,
     devices: Rc<Devices>,
     wifi: Wifi,
     internet: internet::Page,
@@ -230,6 +230,11 @@ impl Shell {
         self.config.update(state);
     }
 
+    /// Whether there are calls in the archive to delete.
+    pub fn update_archive(&self, filled: bool) {
+        self.calls.update_archive(filled);
+    }
+
     pub fn update_config(&self, state: &State) {
         self.config.update(state);
     }
@@ -275,9 +280,10 @@ impl Shell {
         let Some(data) = state.data.as_ref().filter(|_| lists) else {
             return;
         };
-        self.calls.update(&data.calls);
+        self.calls.update(&data.calls, &state.older);
         self.messages.update(&data.machines, &data.messages);
-        self.contacts.update(&data.contacts, &data.blocked);
+        self.contacts
+            .update(&data.books, &data.contacts, &data.blocked);
         let unheard = data.messages.iter().filter(|m| m.new).count();
         self.unheard.set_label(&unheard.to_string());
         self.unheard.set_visible(unheard > 0);

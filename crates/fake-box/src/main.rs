@@ -23,7 +23,7 @@ async fn main() -> std::io::Result<()> {
     );
     println!("Log in as jonas with {PASSWORD}");
     println!(
-        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, an empty line to hang up. Ctrl+D ends."
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, \"forget\" to delete the list of calls, an empty line to hang up. Ctrl+D ends."
     );
     let mut lines = BufReader::new(stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -56,6 +56,10 @@ async fn main() -> std::io::Result<()> {
             "end" => fake.hang_up_dialled(),
             text if text.starts_with("missed ") => {
                 fake.miss(&text[7..]);
+                0
+            }
+            "forget" => {
+                fake.forget();
                 0
             }
             "machine" => fake.take(40),

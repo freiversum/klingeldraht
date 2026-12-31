@@ -61,6 +61,7 @@ struct Inner {
     messages: Mutex<Vec<(u32, bool)>>,
     /// Id, name and number.
     contacts: Mutex<Vec<data::Entry>>,
+    books: Mutex<Vec<(u32, String)>>,
     blocked: Mutex<Vec<(u32, String, String)>>,
     dialled: Mutex<Vec<String>>,
     /// The phone of the dialling help, empty if it is off.
@@ -83,6 +84,8 @@ struct Inner {
     joined: Mutex<bool>,
     /// Callers nobody answered, oldest first.
     missed: Mutex<Vec<String>>,
+    /// The list of calls was deleted.
+    forgotten: Mutex<bool>,
     phones: Mutex<Vec<sip::Phone>>,
     /// How many of them are logged in.
     logged_in: Mutex<usize>,
@@ -163,6 +166,7 @@ impl FakeBox {
             second_factor: Mutex::new(false),
             messages: Mutex::new(data::MESSAGES.to_vec()),
             contacts: Mutex::new(data::contacts()),
+            books: Mutex::new(vec![(0, "Familie".into()), (1, "Verein".into())]),
             blocked: Mutex::default(),
             dialled: Mutex::default(),
             phone: Mutex::new(data::PHONES[0].to_owned()),
@@ -178,6 +182,7 @@ impl FakeBox {
             busy: AtomicBool::default(),
             joined: Mutex::default(),
             missed: Mutex::default(),
+            forgotten: Mutex::default(),
             phones: Mutex::default(),
             logged_in: Mutex::default(),
             confirmation: Mutex::default(),
@@ -278,6 +283,11 @@ impl FakeBox {
     }
 
     /// Someone calls in vain while nobody listens to the call monitor.
+    /// Somebody deletes the list of calls.
+    pub fn forget(&self) {
+        *self.state.forgotten.lock().unwrap() = true;
+    }
+
     pub fn miss(&self, caller: &str) {
         self.state.missed.lock().unwrap().push(caller.to_owned());
     }
@@ -871,14 +881,34 @@ async fn control(
             ),
         ]),
         "GetCallList" => reply(&[("NewCallListURL", &link("calllist", ""))]),
-        "GetPhonebookList" => reply(&[("NewPhonebookList", "0,1")]),
-        "GetPhonebook" => {
-            let id = argument("NewPhonebookID");
-            if data::phonebook(&state.contacts.lock().unwrap(), id).is_none() {
+        "GetPhonebookList" => {
+            let books = state.books.lock().unwrap();
+            let ids: Vec<_> = books.iter().map(|b| b.0.to_string()).collect();
+            reply(&[("NewPhonebookList", &ids.join(","))])
+        }
+        "AddPhonebook" => {
+            let mut books = state.books.lock().unwrap();
+            let id = books.iter().map(|b| b.0).max().unwrap_or(0) + 1;
+            books.push((id, argument("NewPhonebookName").to_owned()));
+            reply(&[])
+        }
+        "DeletePhonebook" => {
+            let id = argument("NewPhonebookID").parse().unwrap_or(0);
+            if id == 0 {
                 return fault(713);
             }
+            state.books.lock().unwrap().retain(|b| b.0 != id);
+            state.contacts.lock().unwrap().retain(|c| c.0 != id);
+            reply(&[])
+        }
+        "GetPhonebook" => {
+            let id = argument("NewPhonebookID");
+            let books = state.books.lock().unwrap();
+            let Some((_, name)) = books.iter().find(|b| b.0.to_string() == *id) else {
+                return fault(713);
+            };
             reply(&[
-                ("NewPhonebookName", "Telefonbuch"),
+                ("NewPhonebookName", name),
                 ("NewPhonebookExtraID", ""),
                 (
                     "NewPhonebookURL",
@@ -1244,6 +1274,7 @@ async fn list(State(state): State<Shared>, OriginalUri(uri): OriginalUri) -> Res
         "/calllist.lua" => xml(data::calls(
             *state.new_fax.lock().unwrap(),
             &state.missed.lock().unwrap(),
+            *state.forgotten.lock().unwrap(),
         )),
         "/phonebook.lua" if query.get("pbid") == Some(&"258") => {
             xml(data::blocked(&state.blocked.lock().unwrap()))

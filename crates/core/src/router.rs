@@ -10,7 +10,7 @@ use crate::internet::{self, Carrier, Internet, Line, Rates};
 use crate::mesh::{self, Mesh};
 use crate::messages::{self, Machine, Message};
 use crate::number::Region;
-use crate::phonebook::{self, Contact, Directory, Number};
+use crate::phonebook::{self, Book, Contact, Directory, Number};
 use crate::wlan::{self, Network, Wps};
 use crate::{Access, Error, access, download, wake, xml};
 
@@ -433,8 +433,9 @@ impl Router {
             .collect())
     }
 
-    /// The contacts of all phone books.
-    pub async fn contacts(&self) -> Result<Vec<Contact>, Error> {
+    /// All phone books, and their contacts.
+    pub async fn phone_books(&self) -> Result<(Vec<Book>, Vec<Contact>), Error> {
+        let mut books = Vec::new();
         let mut contacts = Vec::new();
         for id in &self.books().await? {
             let out = self
@@ -445,17 +446,63 @@ impl Router {
                 contact.book = id.parse().ok();
             }
             contacts.append(&mut list);
+            if let Ok(id) = id.parse() {
+                let name = out.get("NewPhonebookName").unwrap_or_default().to_owned();
+                books.push(Book { id, name });
+            }
         }
-        Ok(contacts)
+        Ok((books, contacts))
     }
 
-    /// Adds an entry to the first phone book.
-    pub async fn add_contact(&self, name: &str, numbers: &[Number]) -> Result<(), Error> {
-        let books = self.books().await?;
-        let book = books
-            .first()
-            .ok_or_else(|| Error::Answer("no phone book".into()))?;
-        self.store_contact(book, &phonebook::entry(name, numbers))
+    /// The contacts of all phone books.
+    pub async fn contacts(&self) -> Result<Vec<Contact>, Error> {
+        Ok(self.phone_books().await?.1)
+    }
+
+    pub async fn add_book(&self, name: &str) -> Result<(), Error> {
+        self.call(
+            "X_AVM-DE_OnTel1",
+            "AddPhonebook",
+            &[("NewPhonebookExtraID", ""), ("NewPhonebookName", name)],
+        )
+        .await
+        .map(drop)
+    }
+
+    /// With all its contacts. The first one cannot go.
+    pub async fn delete_book(&self, book: &Book) -> Result<(), Error> {
+        let id = book.id.to_string();
+        // The numbers are given anew when somebody else deletes one.
+        let out = self
+            .call(
+                "X_AVM-DE_OnTel1",
+                "GetPhonebook",
+                &[("NewPhonebookID", &id)],
+            )
+            .await?;
+        if out.get("NewPhonebookName").unwrap_or_default() != book.name {
+            return Err(Error::Changed);
+        }
+        let extra = out
+            .get("NewPhonebookExtraID")
+            .unwrap_or_default()
+            .to_owned();
+        self.call(
+            "X_AVM-DE_OnTel1",
+            "DeletePhonebook",
+            &[("NewPhonebookID", &id), ("NewPhonebookExtraID", &extra)],
+        )
+        .await
+        .map(drop)
+    }
+
+    pub async fn add_contact(
+        &self,
+        book: u32,
+        name: &str,
+        numbers: &[Number],
+    ) -> Result<(), Error> {
+        self.store_contact(&book.to_string(), &phonebook::entry(name, numbers))
             .await
     }
 

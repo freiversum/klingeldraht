@@ -1,18 +1,21 @@
 //! The phone book of the router, and the blocked numbers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use klingeldraht_core::phonebook::{Contact, Number};
+use gtk::gio;
+use klingeldraht_core::phonebook::{Book, Contact, Number};
 
 use crate::app::App;
+use crate::books;
 use crate::config::{self, Form};
 use crate::rows;
 use crate::text::{fill, t};
 
 #[derive(Default)]
 struct Lists {
+    books: Vec<Book>,
     contacts: Vec<Contact>,
     blocked: Vec<Contact>,
 }
@@ -22,6 +25,9 @@ pub struct Contacts {
     pub search: gtk::ToggleButton,
     entry: gtk::SearchEntry,
     switch: adw::ToggleGroup,
+    /// Filling the switch is no choice.
+    filling: Cell<bool>,
+    menu: gtk::MenuButton,
     content: adw::PreferencesPage,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     lists: RefCell<Option<Lists>>,
@@ -40,17 +46,20 @@ impl Contacts {
                 .build(),
         );
         header.pack_start(&search);
+        let menu = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text(t("More Options"))
+            .build();
+        header.pack_end(&menu);
         let view = adw::ToolbarView::new();
         let (entry, bar) = rows::search_bar(&search, &view);
         let switch = adw::ToggleGroup::builder()
             .halign(gtk::Align::Center)
             .margin_top(6)
             .margin_bottom(6)
+            .margin_start(12)
+            .margin_end(12)
             .build();
-        for (name, label) in [("contacts", t("Contacts")), ("blocked", t("Blocked"))] {
-            switch.add(adw::Toggle::builder().name(name).label(label).build());
-        }
-        switch.set_active_name(Some("contacts"));
         let content = adw::PreferencesPage::new();
         view.add_top_bar(&header);
         view.add_top_bar(&bar);
@@ -61,6 +70,8 @@ impl Contacts {
             search,
             entry,
             switch,
+            filling: Cell::default(),
+            menu,
             content,
             groups: RefCell::default(),
             lists: RefCell::default(),
@@ -71,9 +82,10 @@ impl Contacts {
                 this.fill();
             }
         });
+        this.show_books(&[]);
         let weak = Rc::downgrade(&this);
         this.switch.connect_active_notify(move |_| {
-            if let Some(this) = weak.upgrade() {
+            if let Some(this) = weak.upgrade().filter(|t| !t.filling.get()) {
                 this.fill();
             }
         });
@@ -81,7 +93,62 @@ impl Contacts {
         this
     }
 
-    pub fn update(&self, contacts: &[Contact], blocked: &[Contact]) {
+    /// The phone book in sight, or the first one.
+    pub fn book(&self) -> Option<u32> {
+        let name = self.switch.active_name();
+        let shown = name.as_deref().and_then(|n| n.parse().ok());
+        let lists = self.lists.borrow();
+        shown.or_else(|| Some(lists.as_ref()?.books.first()?.id))
+    }
+
+    fn show_books(&self, books: &[Book]) {
+        let old = self.switch.active_name();
+        self.filling.set(true);
+        self.switch.remove_all();
+        let add = |name: &str, label: &str| {
+            let toggle = adw::Toggle::builder().name(name).label(label);
+            // Narrow windows cut long names.
+            self.switch.add(toggle.tooltip(label).build());
+        };
+        match books {
+            [] => add("contacts", &t("Contacts")),
+            [book] => add(&book.id.to_string(), &t("Contacts")),
+            books => {
+                for book in books {
+                    add(&book.id.to_string(), &book.name);
+                }
+            }
+        }
+        add("blocked", &t("Blocked"));
+        match old.filter(|name| self.switch.toggle_by_name(name).is_some()) {
+            Some(name) => self.switch.set_active_name(Some(&name)),
+            None => self.switch.set_active(0),
+        }
+        self.filling.set(false);
+    }
+
+    /// What can be done with the phone book in sight.
+    fn update_menu(&self) {
+        let shown = self
+            .switch
+            .active_name()
+            .and_then(|n| n.parse::<u32>().ok());
+        let menu = gio::Menu::new();
+        menu.append(Some(&t("Import vCard File…")), Some("app.import-contacts"));
+        if shown.is_some() {
+            menu.append(Some(&t("Export as vCard…")), Some("app.export-contacts"));
+        }
+        let section = gio::Menu::new();
+        section.append(Some(&t("New Phone Book…")), Some("app.new-book"));
+        // The router keeps its first one.
+        if shown.is_some_and(|id| id != 0) {
+            section.append(Some(&t("Delete Phone Book…")), Some("app.delete-book"));
+        }
+        menu.append_section(None, &section);
+        self.menu.set_menu_model(Some(&menu));
+    }
+
+    pub fn update(&self, books: &[Book], contacts: &[Contact], blocked: &[Contact]) {
         let sorted = |list: &[Contact]| {
             let mut list = list.to_vec();
             // Umlauts sort as the locale has it.
@@ -90,18 +157,30 @@ impl Contacts {
             });
             list
         };
+        let same = self
+            .lists
+            .borrow()
+            .as_ref()
+            .is_some_and(|l| l.books == books);
         self.lists.replace(Some(Lists {
+            books: books.to_vec(),
             contacts: sorted(contacts),
             blocked: sorted(blocked),
         }));
+        if !same {
+            self.show_books(books);
+        }
         self.fill();
     }
 
     fn fill(&self) {
         rows::clear(&self.content, self.groups.take());
+        self.update_menu();
         let group = adw::PreferencesGroup::new();
         let needle = self.entry.text();
-        let blocked = self.switch.active_name().as_deref() == Some("blocked");
+        let name = self.switch.active_name();
+        let blocked = name.as_deref() == Some("blocked");
+        let book = name.as_deref().and_then(|n| n.parse::<u32>().ok());
         let lists = self.lists.borrow();
         let list = match &*lists {
             None => &[][..],
@@ -110,6 +189,9 @@ impl Contacts {
         };
         let mut empty = true;
         for contact in list {
+            if !blocked && contact.book != book {
+                continue;
+            }
             let hit = rows::matches(&needle, Some(&contact.name), None)
                 || contact
                     .numbers
@@ -317,6 +399,11 @@ pub fn is_number(text: &str) -> bool {
 
 fn form(app: &Rc<App>, old: Option<Contact>, numbers: Vec<Number>) {
     let name = config::entry(&t("Name"), old.as_ref().map_or("", |c| &c.name));
+    let books = books::books(app);
+    let target = books::book_row(&t("Phone Book"), &books, app.selected_book());
+    if old.is_some() {
+        target.set_visible(false);
+    }
     let numbers = Numbers::new(&numbers);
     if old.is_some() {
         numbers
@@ -330,7 +417,10 @@ fn form(app: &Rc<App>, old: Option<Contact>, numbers: Vec<Number>) {
             t("Add Contact")
         },
         &t("Save"),
-        &[&config::group("", &[name.upcast_ref()]), &numbers.group],
+        &[
+            &config::group("", &[name.upcast_ref(), target.upcast_ref()]),
+            &numbers.group,
+        ],
     );
     let field = name.clone();
     form.open(app, move |app, form| {
@@ -346,13 +436,15 @@ fn form(app: &Rc<App>, old: Option<Contact>, numbers: Vec<Number>) {
         if let Some(wrong) = given.find(|n| !is_number(&n.number)) {
             return form.complain(&fill(&t("“{}” is not a phone number."), &wrong.number));
         }
+        // Without a list, the router has the first one at least.
+        let book = books.get(target.selected() as usize).map_or(0, |b| b.id);
         form.busy(true);
         let old = old.clone();
         app.request(
             move |router| async move {
                 match old {
                     Some(old) => router.edit_contact(&old, &name, &numbers).await,
-                    None => router.add_contact(&name, &numbers).await,
+                    None => router.add_contact(book, &name, &numbers).await,
                 }
             },
             move |app, result| {

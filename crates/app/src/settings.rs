@@ -185,20 +185,47 @@ pub fn set_computer(computer: &Computer) -> Result<(), String> {
 
 /// Whether to pause music while somebody is on the phone.
 pub fn pause_music() -> bool {
-    let settings = glib::KeyFile::new();
-    settings
-        .load_from_file(file(), glib::KeyFileFlags::NONE)
-        .and_then(|()| settings.boolean(PHONE, "pause-music"))
-        .unwrap_or(false)
+    phone("pause-music")
 }
 
 pub fn set_pause_music(on: bool) -> Result<(), String> {
+    set_phone("pause-music", on)
+}
+
+/// All of these are off at first.
+fn phone(key: &str) -> bool {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.boolean(PHONE, key))
+        .unwrap_or(false)
+}
+
+fn set_phone(key: &str, on: bool) -> Result<(), String> {
     let settings = glib::KeyFile::new();
     let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
-    settings.set_boolean(PHONE, "pause-music", on);
+    settings.set_boolean(PHONE, key, on);
     std::fs::create_dir_all(file().parent().expect("a folder"))
         .and_then(|()| std::fs::write(file(), settings.to_data()))
         .map_err(|e| e.to_string())
+}
+
+/// Whether calls stay here after the router has deleted them.
+pub fn keep_calls() -> bool {
+    phone("keep-calls")
+}
+
+pub fn set_keep_calls(on: bool) -> Result<(), String> {
+    set_phone("keep-calls", on)
+}
+
+/// Whether to look up names in GNOME Contacts.
+pub fn gnome_names() -> bool {
+    phone("gnome-names")
+}
+
+pub fn set_gnome_names(on: bool) -> Result<(), String> {
+    set_phone("gnome-names", on)
 }
 
 pub fn background() -> bool {

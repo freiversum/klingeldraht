@@ -4,6 +4,7 @@
 //! monitor on port 1012. Nothing in this crate logs names or phone numbers.
 
 pub mod access;
+pub mod archive;
 pub mod calls;
 pub mod config;
 pub mod desk;
@@ -23,6 +24,7 @@ pub mod number;
 pub mod phonebook;
 pub mod router;
 pub mod service;
+pub mod vcard;
 pub mod vpn;
 pub mod wake;
 pub mod wlan;

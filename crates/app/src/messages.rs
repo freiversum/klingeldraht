@@ -126,6 +126,16 @@ pub fn title(message: &Message) -> String {
         .unwrap_or_else(|| t("Withheld number"))
 }
 
+/// `Recording 2026-12-28 1403 Praxis Dr. Lindner.wav`
+pub fn file_name(message: &Message) -> String {
+    let date = message
+        .date
+        .map(|d| d.format(" %F %H%M").to_string())
+        .unwrap_or_default();
+    let who = title(message).replace(['/', '\0'], "-");
+    format!("{}{date} {who}.wav", t("Recording"))
+}
+
 /// `manage` adds the menu, the overview only plays.
 pub fn row(message: &Message, manage: bool) -> adw::ActionRow {
     let mut details: Vec<String> = message.date.map(rows::when).into_iter().collect();
@@ -160,6 +170,10 @@ pub fn row(message: &Message, manage: bool) -> adw::ActionRow {
     }
     if manage {
         let menu = gio::Menu::new();
+        let file = message
+            .path
+            .is_some()
+            .then(|| rows::item(&t("Save As…"), "app.save-message", &target));
         if let Some(number) = &message.number {
             let section = gio::Menu::new();
             let both = (number.as_str(), title(message).as_str()).to_variant();
@@ -178,6 +192,9 @@ pub fn row(message: &Message, manage: bool) -> adw::ActionRow {
             t("Mark as New")
         };
         section.append_item(&rows::item(&label, "app.toggle-message", &target));
+        if let Some(file) = &file {
+            section.append_item(file);
+        }
         section.append_item(&rows::item(&t("Delete…"), "app.delete-message", &target));
         menu.append_section(None, &section);
         row.add_suffix(&rows::menu_button(&menu));

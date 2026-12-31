@@ -14,7 +14,8 @@ fn ago(minutes: i64) -> String {
 }
 
 /// `fax`: a new fax came in just now. `missed`: callers since the start.
-pub fn calls(fax: bool, missed: &[String]) -> String {
+/// `forgotten`: somebody deleted the list before that.
+pub fn calls(fax: bool, missed: &[String], forgotten: bool) -> String {
     // id, type, other number, name, device, port, minutes ago, duration
     let mut calls = vec![
         (
@@ -72,6 +73,9 @@ pub fn calls(fax: bool, missed: &[String]) -> String {
         // From before the router was set to keep faxes.
         (90, 1, "02214710233", "", "Faxempfang", "5", 19000, "0:02"),
     ];
+    if forgotten {
+        calls.clear();
+    }
     if fax {
         calls.insert(
             0,
@@ -156,7 +160,7 @@ pub fn contacts() -> Vec<Entry> {
 }
 
 pub fn phonebook(entries: &[Entry], id: &str) -> Option<String> {
-    let book: u32 = id.parse().ok().filter(|b| *b < 2)?;
+    let book: u32 = id.parse().ok()?;
     let items: String = entries
         .iter()
         .filter(|e| e.0 == book)

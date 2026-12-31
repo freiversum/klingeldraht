@@ -3,8 +3,8 @@
 ## Next
 
 - [x] Softphone: take and make calls on the computer, as an IP phone of the router
-- [ ] Keep calls locally if wanted, export as CSV, save recordings
-- [ ] Several phone books, read and write vCards, names from GNOME Contacts
+- [x] Keep calls locally if wanted, export as CSV, save recordings
+- [x] Several phone books, read and write vCards, names from GNOME Contacts
 - [ ] Data usage per day and month, log of outages and address changes, event log of the router
 
 ## To check on a real router
@@ -13,6 +13,8 @@ So far only tested against the pretend router:
 
 - [ ] Parental controls: block, profile, more time, ticket
 - [ ] Installing the update of a repeater
+- [ ] Phone books: create, delete, import a file with many contacts. Names from an online
+  address book in GNOME Contacts
 - [ ] Contacts: create, edit, delete. WPS. Search for updates
 - [ ] Messages: play, mark, delete. Dial back, block and unblock numbers
 - [ ] Dialing: choose the phone, hang up while it rings and while it dials. When does the call monitor report the call?

@@ -84,6 +84,8 @@ impl Preferences {
             calls.add(&row);
         }
 
+        let lists = lists(app);
+
         let page = |title: String, icon: &str, groups: &[&adw::PreferencesGroup]| {
             let page = adw::PreferencesPage::builder()
                 .title(title)
@@ -100,7 +102,11 @@ impl Preferences {
                 "preferences-system-symbolic",
                 &[&general, &notify],
             ),
-            page(t("Phone"), "phone-old-symbolic", &[&computer.group, &calls]),
+            page(
+                t("Phone"),
+                "phone-old-symbolic",
+                &[&computer.group, &calls, &lists],
+            ),
             page(t("Fax"), "printer-symbolic", &[&fax(app), &tools]),
         ];
         let dialog = adw::PreferencesDialog::builder()
@@ -142,6 +148,49 @@ impl Preferences {
         self.printer_button
             .set_label(&if on { t("Remove…") } else { t("Set Up…") });
     }
+}
+
+fn lists(app: &Rc<App>) -> adw::PreferencesGroup {
+    let keep = adw::SwitchRow::builder()
+        .title(t("Keep Calls"))
+        .subtitle(t("On this computer, even after the router deletes them"))
+        .active(settings::keep_calls())
+        .build();
+    keep.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_keep_calls(row.is_active()));
+            app.update_archive();
+        }
+    });
+    let names = adw::SwitchRow::builder()
+        .title(t("Names From GNOME Contacts"))
+        .subtitle(t(
+            "For numbers that are not in the phone book of the router",
+        ))
+        .active(settings::gnome_names())
+        .visible(false)
+        .build();
+    names.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_gnome_names(row.is_active()));
+            app.load_names();
+        }
+    });
+    let weak = names.downgrade();
+    gtk::glib::spawn_future_local(async move {
+        let there = crate::address_book::is_available().await;
+        if let Some(names) = weak.upgrade() {
+            names.set_visible(there);
+        }
+    });
+    let group = adw::PreferencesGroup::builder()
+        .title(t("Calls and Names"))
+        .build();
+    group.add(&keep);
+    group.add(&names);
+    group
 }
 
 /// The same values the dialog for sending starts with.
