@@ -648,6 +648,88 @@ def calling():
     close()
 
 
+KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+HOME_FILE = f"""[Interface]
+PrivateKey = {KEY}
+Address = 192.168.178.202/24
+DNS = 192.168.178.1
+DNS = fritz.box
+
+[Peer]
+PublicKey = {KEY}
+PresharedKey = {KEY}
+AllowedIPs = 192.168.178.0/24,0.0.0.0/0
+Endpoint = beispiel.example.net:51820
+PersistentKeepalive = 25
+"""
+
+
+def vpn():
+    """Sets up the way home, switches it, and removes it."""
+    downloads = os.environ["HOME"] + "/Downloads/"
+
+    def told(text):
+        until(lambda: text in open(f"{out}/network.txt").read().splitlines(), f"no {text!r} in the network")
+        ok(f"network {text!r}")
+
+    print("no name", file=fake)
+    go("Internet")
+    see("Erreiche dein Heimnetz von überall")
+    shot("70-before")
+    press("VPN nach Hause")
+    see("Von außen nicht erreichbar")
+    shot("71-unreachable")
+    print("name", file=fake)
+    see("Zugang auf der Box anlegen")
+    see("beispiel.example.net")
+    see("Im Ordner „Downloads“")
+    shot("72-steps")
+    with open(downloads + "notes.conf", "w") as f:
+        f.write("[Something]\nelse = 1\n")
+    time.sleep(0.5)
+    gone("Datei gefunden")
+    with open(downloads + "wg_config.conf.part", "w") as f:
+        f.write(HOME_FILE.replace("beispiel", "fremd"))
+    os.rename(downloads + "wg_config.conf.part", downloads + "wg_config.conf")
+    see("Datei gefunden")
+    see("Führt zu einer anderen Adresse")
+    shot("73-other")
+    press_in_dialog("Zurück")
+    see("Zugang auf der Box anlegen")
+    time.sleep(1)
+    with open(downloads + "wg_config (1).conf", "w") as f:
+        f.write(HOME_FILE)
+    see("Sie gehört zu deiner Box.")
+    gone("Führt zu einer anderen Adresse")
+    shot("74-found")
+    press("Einrichten")
+    see("VPN ist eingerichtet")
+    assert sorted(os.listdir(downloads)) == ["notes.conf", "wg_config.conf"], "wrong file deleted"
+    told(f"add Zuhause wireguard autoconnect=False permissions=['user:{GLib.get_user_name()}:'] keys=True")
+    told("allowed 192.168.178.0/24")
+    see("Ausgeschaltet")
+    switch("VPN nach Hause")
+    see("Eingeschaltet")
+    told("on")
+    shot("75-on")
+    see("Nur das Heimnetz")
+    open_row("Darüber läuft")
+    key(0xFF54)
+    key(0xFF0D)
+    told("allowed 192.168.178.0/24 0.0.0.0/0")
+    see("Alles")
+    shot("76-everything")
+    switch("VPN nach Hause")
+    see("Ausgeschaltet")
+    told("off")
+    open_row("Entfernen …")
+    see("VPN entfernen?")
+    shot("77-remove")
+    press("Entfernen")
+    see("Erreiche dein Heimnetz von überall")
+    told("delete")
+
+
 def contacts():
     action("add-contact", GLib.Variant("s", "02214710233"))
     see("Rufnummern")
@@ -796,7 +878,7 @@ see("Benutzername oder Kennwort ist falsch.")
 shot("2-wrong-password")
 password("Beispiel-1")
 press("Verbinden")
-if os.environ.get("LOOK"):  # only the pages, with the call monitor off
+if os.environ.get("LOOK") and not os.environ.get("VPN"):  # only the pages, with the call monitor off
     see("#96*5*")
     shot("3-monitor-off")
     press("Später einrichten")
@@ -839,8 +921,13 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not os.environ.get("LIFE") and not os.environ.get("ACTIONS"):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN"))):
     pages()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("VPN"):
+    vpn()
     action("quit")
     app.wait(5)
     sys.exit()

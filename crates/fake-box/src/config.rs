@@ -15,6 +15,8 @@ pub struct Forwarding {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub machine: bool,
+    /// The name in the internet, empty without one.
+    pub outside: String,
     pub diversion: bool,
     pub alarm: bool,
     pub wifi: bool,
@@ -63,6 +65,7 @@ impl Default for Config {
             device: device.into(),
         };
         Self {
+            outside: "beispiel.example.net".into(),
             machine: true,
             diversion: false,
             alarm: true,
@@ -154,6 +157,14 @@ pub fn answer(
     let service = |name: &str| kind.contains(name);
     let done = Ok(Vec::new());
     Some(match action {
+        "GetInfo" if service("X_AVM-DE_MyFritz") => Ok(vec![
+            ("NewEnabled", flag(!config.outside.is_empty())),
+            ("NewDynDNSName", config.outside.clone()),
+        ]),
+        "GetDDNSInfo" => Ok(vec![
+            ("NewEnabled", "0".into()),
+            ("NewDomain", "alt.example.org".into()),
+        ]),
         "GetInfo" if service("X_AVM-DE_TAM") => Ok(vec![
             ("NewEnable", flag(config.machine)),
             ("NewRingSeconds", "20".into()),

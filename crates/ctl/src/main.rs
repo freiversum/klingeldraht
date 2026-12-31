@@ -478,6 +478,10 @@ async fn check(router: &Router) -> Result<bool, Error> {
         router.endpoint().monitor_port,
     );
     report(
+        "names in the internet",
+        router.outside_names().await.map(|n| n.len().to_string()),
+    );
+    report(
         "call monitor",
         tokio::net::TcpStream::connect(port)
             .await

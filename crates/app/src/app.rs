@@ -32,6 +32,7 @@ use crate::music::Music;
 use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
 use crate::text::{self, fill, t};
+use crate::vpn::{self, Vpn};
 use crate::{
     config, contacts, device, fax, fax_test, messages, notify, printer, settings, setup, wifi,
 };
@@ -150,6 +151,9 @@ pub struct State {
     pub capi: Option<bool>,
     pub internet: Option<Internet>,
     pub internet_failed: bool,
+    /// The names of the router in the internet.
+    pub outside: Vec<String>,
+    pub vpn: Vpn,
     /// Calls going on in the home.
     pub talks: Vec<Talk>,
     /// The phone rings to dial this.
@@ -276,6 +280,7 @@ impl App {
         }
         self.follow_suspend();
         self.follow_updates();
+        vpn::follow(self);
         settings::repair_autostart();
         fax::clear_scratch();
         if settings::fax().printer
@@ -478,13 +483,20 @@ impl App {
         }
     }
 
+    /// Forgets what the router said. The way home belongs to the computer.
+    fn clear_state(&self, host: String) {
+        let vpn = std::mem::take(&mut self.state.borrow_mut().vpn);
+        self.state.replace(State {
+            host,
+            vpn,
+            ..State::default()
+        });
+    }
+
     /// Starts the service with this login, instead of the one before.
     pub fn start(self: &Rc<Self>, access: Access) {
         self.unclear.set(false);
-        *self.state.borrow_mut() = State {
-            host: access.host.clone(),
-            ..State::default()
-        };
+        self.clear_state(access.host.clone());
         let (commands, receiver) = mpsc::channel(4);
         let (sender, mut notices) = mpsc::channel(32);
         // Dropping the old sender ends the old service.
@@ -548,13 +560,14 @@ impl App {
         let app = self.clone();
         let watch = glib::spawn_future_local(async move {
             while let Some(update) = updates.recv().await {
-                let mut line = false;
+                let (mut line, mut first) = (false, false);
                 {
                     let mut state = app.state.borrow_mut();
                     match update {
                         Update::State(internet) => {
-                            line = state.internet.is_none()
-                                && matches!(internet.carrier, Carrier::Fiber | Carrier::Dsl);
+                            first = state.internet.is_none();
+                            line =
+                                first && matches!(internet.carrier, Carrier::Fiber | Carrier::Dsl);
                             state.internet = Some(internet);
                             state.internet_failed = false;
                         }
@@ -577,9 +590,25 @@ impl App {
                 if line {
                     app.load_home();
                 }
+                if first {
+                    app.load_outside();
+                }
             }
         });
         self.watch.replace(Some(watch));
+    }
+
+    fn load_outside(self: &Rc<Self>) {
+        self.request(
+            |router| async move { router.outside_names().await },
+            |app, names| {
+                // Of no use for anything but itself, so nobody is told.
+                if let Ok(names) = names {
+                    app.state.borrow_mut().outside = names;
+                    app.refresh_network();
+                }
+            },
+        );
     }
 
     pub fn load_home(self: &Rc<Self>) {
@@ -988,7 +1017,7 @@ impl App {
         );
     }
 
-    fn refresh_network(&self) {
+    pub fn refresh_network(&self) {
         if let Some(window) = &*self.window.borrow() {
             window.shell.update_network(&self.state.borrow());
         }
@@ -1033,6 +1062,13 @@ impl App {
     pub fn present(&self, dialog: &adw::Dialog) {
         if let Some(window) = &*self.window.borrow() {
             dialog.present(Some(&window.window));
+        }
+    }
+
+    /// The connection home is there, so the router can be asked again.
+    pub fn back_home(self: &Rc<Self>) {
+        if self.home_timer.borrow().is_some() {
+            self.load_home();
         }
     }
 
@@ -2217,7 +2253,7 @@ impl App {
         self.ringing.borrow_mut().clear();
         self.music.resume();
         self.mesh_at.set(None);
-        self.state.replace(State::default());
+        self.clear_state(String::new());
         settings::no_autostart();
         self.update_hold();
         self.refresh(true);

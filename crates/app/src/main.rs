@@ -12,6 +12,7 @@ mod home;
 mod internet;
 mod messages;
 mod music;
+mod nm;
 mod notify;
 mod preferences;
 mod printer;
@@ -21,6 +22,7 @@ mod setup;
 mod shell;
 mod talks;
 mod text;
+mod vpn;
 mod wifi;
 
 use std::os::unix::process::CommandExt;

@@ -22,6 +22,7 @@ pub mod number;
 pub mod phonebook;
 pub mod router;
 pub mod service;
+pub mod vpn;
 pub mod wake;
 pub mod wlan;
 mod xml;

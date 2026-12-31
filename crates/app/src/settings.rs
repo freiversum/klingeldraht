@@ -11,6 +11,7 @@ const GROUP: &str = "General";
 const BACKGROUND: &str = "background";
 const FAX: &str = "Fax";
 const PHONE: &str = "Phone";
+const VPN: &str = "VPN";
 const NOTIFY: &str = "Notifications";
 
 fn file() -> PathBuf {
@@ -99,6 +100,30 @@ pub fn set_notify(notify: &Notify) -> Result<(), String> {
     settings.set_boolean(NOTIFY, "missed", notify.missed);
     settings.set_boolean(NOTIFY, "faxes", notify.faxes);
     settings.set_boolean(NOTIFY, "devices", notify.devices);
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
+/// The connection home in NetworkManager, if it was set up.
+pub fn vpn() -> Option<String> {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.string(VPN, "id"))
+        .ok()
+        .map(Into::into)
+}
+
+pub fn set_vpn(id: Option<&str>) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    match id {
+        Some(id) => settings.set_string(VPN, "id", id),
+        None => {
+            let _ = settings.remove_group(VPN);
+        }
+    }
     std::fs::create_dir_all(file().parent().expect("a folder"))
         .and_then(|()| std::fs::write(file(), settings.to_data()))
         .map_err(|e| e.to_string())

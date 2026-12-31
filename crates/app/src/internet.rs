@@ -9,9 +9,10 @@ use adw::prelude::*;
 use gtk::glib;
 use klingeldraht_core::internet::{Carrier, Internet, Line, Rates};
 
-use crate::app::{self, State};
+use crate::app::{self, App, State};
 use crate::rows;
 use crate::text::{self, fill, t};
+use crate::vpn;
 
 /// The curve starts with half a minute and grows to two, in steps of the
 /// interval between two values.
@@ -30,6 +31,7 @@ pub struct Page {
     graph: Graph,
     addresses: Group,
     line: Group,
+    vpn: vpn::Group,
 }
 
 /// Rows with a name and a value, only made anew when a name changes.
@@ -99,7 +101,7 @@ pub fn summary(internet: &Internet) -> String {
 }
 
 impl Page {
-    pub fn new() -> Self {
+    pub fn new(app: &Rc<App>) -> Self {
         let state = adw::ActionRow::builder()
             .title(t("Loading…"))
             .use_markup(false)
@@ -123,6 +125,8 @@ impl Page {
         let line = Group::new(&t("Line"));
         let content = adw::PreferencesPage::new();
         content.add(&top);
+        let vpn = vpn::Group::new(app);
+        content.add(&vpn.group);
         content.add(&addresses.group);
         content.add(&line.group);
         let view = adw::ToolbarView::new();
@@ -136,10 +140,12 @@ impl Page {
             graph,
             addresses,
             line,
+            vpn,
         }
     }
 
     pub fn update(&self, state: &State) {
+        self.vpn.update(&state.vpn);
         self.graph.row.set_visible(state.internet.is_some());
         self.graph.show(&state.rates);
         self.settings
@@ -175,7 +181,7 @@ impl Page {
             text::bits(internet.max_down),
             text::bits(internet.max_up)
         ));
-        let addresses: Vec<_> = [
+        let mut addresses: Vec<_> = [
             (t("IPv4 Address"), &internet.ipv4),
             (t("IPv6 Address"), &internet.ipv6),
             (t("IPv6 Prefix"), &internet.prefix),
@@ -183,6 +189,8 @@ impl Page {
         .into_iter()
         .filter_map(|(name, value)| Some((name, value.clone()?)))
         .collect();
+        let name = |n: &String| (t("Reachable From Outside As"), n.clone());
+        addresses.extend(state.outside.iter().map(name));
         self.addresses.show(&addresses, true);
     }
 }

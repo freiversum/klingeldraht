@@ -7,6 +7,7 @@
 # CONFIG=1 tests the settings of the router.
 # DEVICES=1 tests the page of a device and the report of new ones.
 # ACTIONS=1 tests blocking, deleting, dialing and searching.
+# VPN=1 tests the way home, with a pretend NetworkManager.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -37,9 +38,11 @@ fi
 [ -z "${CONFIG:-}" ] || { port=11016 offset=4; }
 [ -z "${SHOTS:-}" ] || { port=11019 offset=7; export LANGUAGE=en LANG=en_US.UTF-8; }
 [ -z "${ACTIONS:-}" ] || { port=11018 offset=6; }
+[ -z "${VPN:-}" ] || { port=11020 offset=8; }
 [ -z "${DEVICES:-}" ] || { port=11017 offset=5; export KLINGELDRAHT_DEVICES=1000; }
 unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK DISPLAY
-mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_CONFIG_HOME"
+mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_CONFIG_HOME" "$tmp/Downloads"
+printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$XDG_CONFIG_HOME/user-dirs.dirs"
 printf login > "$XDG_DATA_HOME/keyrings/default"
 
 timeout 58 dbus-run-session -- bash -s "$out" "$here" "$bin" "$tmp" "$monitor" "$port" "$offset" >"$out/log.txt" 2>&1 <<'INNER' && status=0 || status=$?
@@ -55,6 +58,9 @@ mkfifo "$tmp/box"
 exec 3> "$tmp/box"
 mutter --headless --no-x11 --wayland --virtual-monitor "$monitor" --wayland-display kld >"$tmp/mutter.log" 2>&1 &
 for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/kld" ] && break; sleep 0.1; done
+# Never the real NetworkManager.
+export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+[ -z "${VPN:-}" ] || python3 -I "$here/network.py" "$out/network.txt" &
 export WAYLAND_DISPLAY=kld GDK_BACKEND=wayland GTK_A11Y=atspi
 export KLINGELDRAHT_SILENT=1 KLINGELDRAHT_INTERVAL=250
 export KLINGELDRAHT_CAPI=$((15031 + offset)) KLINGELDRAHT_PRINTER=$((18700 + offset))

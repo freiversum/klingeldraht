@@ -31,6 +31,7 @@ ACTIONS=1 build-aux/ui-test/run.sh # block, delete, dial, current calls, search
 FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
 DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls, new devices
+VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
 SHOTS=1 build-aux/ui-test/run.sh   # English screenshots for the README
 ```
@@ -39,6 +40,9 @@ They run headless with their own bus, keyring and settings against the pretend
 router. The app is tested in German. Images land in `target/ui-test`, or in the
 folder given as an argument, so several can run side by side. They need mutter,
 gnome-keyring, wl-clipboard, python-gobject and `ipptool` from CUPS.
+
+`build-aux/nm-test.sh` tests the VPN with a real NetworkManager and WireGuard, in
+namespaces of its own. The network of the computer is not touched.
 
 ## Without a FRITZ!Box
 
@@ -122,6 +126,19 @@ cargo run -p klingeldraht-fax --example check fritz.box
 # Prepare a fax without the file dialog
 gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 ```
+
+## VPN to home
+
+- The router only creates a WireGuard access in its web interface. The documented
+  interface creates IPsec ones (`SetAppVPN`), which need all rights and a plugin
+- The app watches the download folder for a `.conf` file that is a WireGuard file with
+  one peer, so its name does not matter. Commands in it (`PostUp`) are ignored
+- The connection belongs to one user, does not start by itself, and is found by the id
+  in `settings.ini`. NetworkManager keeps the keys, the app does not
+- "Only the home network" leaves out the networks with a prefix of 0 or 1. The names in
+  `fritz.box` still come from the router
+- "Switched on" means that the tunnel is set up here. WireGuard does not tell without
+  root whether the router answers
 
 ## Notifications
 

@@ -20,6 +20,8 @@ machine, send a fax and keep an eye on your home network.
   Get told when an unknown device joins.
 - **Wi-Fi:** switch the guest network, share it as a QR code, connect by WPS.
 - **Internet:** status, live data rates and addresses.
+- **VPN to home:** reach your home network from elsewhere with one switch, here or in
+  the quick settings of GNOME.
 - **Router settings:** call diversions, port forwarding, backup, updates and more.
 
 | Devices in the mesh | Internet |

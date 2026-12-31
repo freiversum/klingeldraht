@@ -35,6 +35,14 @@ async fn main() -> std::io::Result<()> {
             "take" => fake.take(10),
             "pick up" => fake.pick_up(),
             "answer" => fake.answer(),
+            "name" => {
+                fake.set_name("beispiel.example.net");
+                0
+            }
+            "no name" => {
+                fake.set_name("");
+                0
+            }
             "end" => fake.hang_up_dialled(),
             text if text.starts_with("missed ") => {
                 fake.miss(&text[7..]);

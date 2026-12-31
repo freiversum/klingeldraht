@@ -240,6 +240,11 @@ impl FakeBox {
         self.state.missed.lock().unwrap().push(caller.to_owned());
     }
 
+    /// Whether the router has a name in the internet.
+    pub fn set_name(&self, name: &str) {
+        name.clone_into(&mut self.state.config.lock().unwrap().outside);
+    }
+
     /// A fax comes in and is kept. As with the real one, the call monitor
     /// tells of no one who takes it and of an early end, and the list has it
     /// only when it is through.
@@ -353,7 +358,7 @@ async fn serve_monitor(listener: TcpListener, state: Shared) {
 }
 
 // (service, id, version suffix, control path)
-const SERVICES: [(&str, &str, &str); 13] = [
+const SERVICES: [(&str, &str, &str); 15] = [
     ("X_AVM-DE_HostFilter", "X_AVM-DE_HostFilter", "x_hostfilter"),
     ("DeviceInfo", "DeviceInfo", "deviceinfo"),
     (
@@ -371,6 +376,8 @@ const SERVICES: [(&str, &str, &str); 13] = [
     ("LANHostConfigManagement", "LANHCfgMgm", "lanhostconfigmgm"),
     ("WANIPConnection", "WANIPConnection", "wanipconnection1"),
     ("X_AVM-DE_Storage", "X_AVM-DE_Storage", "x_storage"),
+    ("X_AVM-DE_MyFritz", "X_AVM-DE_MyFritz", "x_myfritz"),
+    ("X_AVM-DE_RemoteAccess", "X_AVM-DE_RemoteAccess", "x_remote"),
 ];
 
 fn describe(services: &str) -> Response {
@@ -594,6 +601,8 @@ async fn control(
         "X_AVM-DE_GetHostListPath" | "X_AVM-DE_GetMeshListPath" => app || phone,
         _ if config::for_apps(&action) || kind.contains("HostFilter") => app,
         "SetSSID" => config,
+        "GetDDNSInfo" => app || phone,
+        "GetInfo" if kind.contains("X_AVM-DE_MyFritz") => app || phone,
         _ if config::is_system(&kind) => config,
         "GetInfo" if kind.contains("X_AVM-DE_TAM") => phone,
         _ if kind.contains(":WLANConfiguration:") || kind.contains("WANFiber") => {

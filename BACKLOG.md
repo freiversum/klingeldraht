@@ -24,13 +24,11 @@ So far only tested against the pretend router:
 - [ ] Line values of fiber and DSL, on a router with a connection of its own
 - [ ] A fax from someone else, and the printer from another program
 - [ ] Notifications after standby and after a restart of the router
+- [ ] VPN with a real router: does `access/vpn/new` open the form, does the file fit,
+  does the connection work from another network, and what happens at home
 
 ## Ideas
 
-- [ ] VPN to the home network as a switch in GNOME. WireGuard: open the right page
-  of the router, import the file it offers into NetworkManager. The documented
-  interface only creates an IPsec access (`SetAppVPN`, `SetAppVPNwithPFS`), which
-  would work without the web interface but needs a plugin for NetworkManager
 - [ ] Find contacts in the GNOME overview (search provider)
 - [ ] Do not disturb while somebody is on the phone
 

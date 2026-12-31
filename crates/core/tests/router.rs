@@ -684,3 +684,16 @@ async fn settings_with_all_rights() {
     );
     assert_eq!(fake.config().backup_password, "Geheim-1");
 }
+
+#[tokio::test]
+async fn name_in_the_internet() {
+    let fake = FakeBox::start().await.unwrap();
+    let router = app(&fake).await.1;
+    // The provider for dynamic names is off.
+    assert_eq!(
+        router.outside_names().await.unwrap(),
+        ["beispiel.example.net"]
+    );
+    fake.set_name("");
+    assert!(router.outside_names().await.unwrap().is_empty());
+}

@@ -56,7 +56,7 @@ impl Shell {
         let contacts = Contacts::new();
         let devices = Devices::new();
         let wifi = Wifi::new(app);
-        let internet = internet::Page::new();
+        let internet = internet::Page::new(app);
         let config = config::Page::new(app);
 
         let sidebar = adw::Sidebar::new();
