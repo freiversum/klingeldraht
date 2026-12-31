@@ -560,12 +560,35 @@ def calling():
     log = f"{os.environ['HOME']}/players"
     here = os.path.dirname(__file__)
     players = [subprocess.Popen(["python3", "-I", f"{here}/player.py", *p, log]) for p in (("one", "Playing"), ("two", "Paused"))]
+    # An app for phone links that is there already.
+    apps = f"{os.environ['XDG_DATA_HOME']}/applications"
+    os.makedirs(apps)
+    with open(f"{apps}/other.desktop", "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Andere App\nExec=true %u\nMimeType=x-scheme-handler/tel;\n")
+    subprocess.run(["xdg-mime", "default", "other.desktop", "x-scheme-handler/tel"], check=True)
+    with open(os.path.dirname(__file__) + f"/../../data/{APP}.desktop") as f:
+        text = f.read().replace("Exec=klingeldraht", f"Exec={binary}")
+    with open(f"{apps}/{APP}.desktop", "w") as f:
+        f.write(text)
+    time.sleep(0.5)
     preferences()
     press("Telefon")
+    see("Bisher mit Andere App geöffnet")
+    shot("48-links")
+    press("Klingeldraht verwenden")
+    see("Klingeldraht wählt Nummern auf Webseiten")
     see("Wenn du aus der App anrufst")
     switch("Musik anhalten")
     shot("40-preferences-phone")
     close("Wenn du aus der App anrufst")
+
+    # A click on a website
+    subprocess.run([binary, "tel:%2396*5*"], check=True)
+    see("Dieser Link enthält keine Telefonnummer")
+    subprocess.run([binary, "tel:+4940-66969118"], check=True)
+    see("040 66969-118 · Privat")
+    shot("49-link")
+    close("Abheben startet den Anruf")
 
     go("Anrufe")
     press("Nummer wählen …")

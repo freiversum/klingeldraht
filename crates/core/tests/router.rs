@@ -387,7 +387,7 @@ async fn dialling_and_blocking() {
         router.dialling_phone().await.unwrap().as_deref(),
         Some("DECT: Mobilteil 1")
     );
-    router.dial("03023125014").await.unwrap();
+    router.dial("030 23125-014").await.unwrap();
     assert_eq!(fake.dialled(), ["03023125014"]);
 
     let phones = router.phones().await.unwrap();

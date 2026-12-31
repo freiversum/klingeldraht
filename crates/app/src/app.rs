@@ -216,6 +216,8 @@ pub struct App {
     /// The keyring was read, so it is clear whether to show the setup.
     loaded: Cell<bool>,
     wanted: Cell<bool>,
+    /// A phone link to open then.
+    link: RefCell<Option<String>>,
 }
 
 impl App {
@@ -253,6 +255,7 @@ impl App {
             hold: RefCell::default(),
             loaded: Cell::new(false),
             wanted: Cell::new(false),
+            link: RefCell::default(),
         })
     }
 
@@ -296,6 +299,9 @@ impl App {
             }
             if app.wanted.get() {
                 app.show();
+            }
+            if let Some(link) = app.link.take() {
+                app.open_link(link);
             }
             app.update_hold();
         });
@@ -441,10 +447,10 @@ impl App {
 
     /// Before opening a window: goes on as the updated program, if there is
     /// one. That opens the window then.
-    pub fn renew(&self, token: Option<String>) -> bool {
+    pub fn renew(&self, token: Option<String>, link: Option<&str>) -> bool {
         let renew = self.may_renew();
         if renew {
-            self.end_for(&[], token);
+            self.end_for(link.as_slice(), token);
         }
         renew
     }
@@ -1523,6 +1529,18 @@ impl App {
         }
         if let Some(window) = &*self.window.borrow() {
             window.window.present();
+        }
+    }
+
+    /// Opens a phone link, from a website for example.
+    pub fn open_link(self: &Rc<Self>, link: String) {
+        if !self.loaded.get() {
+            self.link.replace(Some(link));
+        } else if self.commands.borrow().is_some() {
+            match dial::link_number(&link) {
+                Some(number) => dial::open(self, &number, None),
+                None => self.toast(&t("This link has no phone number")),
+            }
         }
     }
 

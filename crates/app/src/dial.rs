@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::glib;
 use klingeldraht_core::Error;
 use klingeldraht_core::phonebook::Contact;
 
@@ -161,9 +162,29 @@ fn hits<'a>(contacts: &'a [Contact], needle: &str) -> Vec<(&'a str, &'a str, Str
         .collect()
 }
 
+/// The number in a link such as `tel:+49-30-23125014`. Codes for the router
+/// have no place on a website, so `*` and `#` are refused.
+pub fn link_number(link: &str) -> Option<String> {
+    let (scheme, rest) = link.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("tel") {
+        return None;
+    }
+    let text = glib::Uri::unescape_string(rest, None::<&str>)?;
+    // What follows is the area it belongs to, or an extension.
+    let number = text.trim_start_matches('/').split(';').next()?.trim();
+    (is_number(number) && !number.contains(['*', '#']) && number.len() <= 40)
+        .then(|| number.to_owned())
+}
+
 /// Asks for a number. `number` and `name` are filled in, if there are any.
 pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
-    let entry = config::entry(&t("Name or Number"), number);
+    // Another link was clicked meanwhile.
+    if let Some(old) = app.window().and_then(|w| w.visible_dialog())
+        && old.title() == t("Dial Number")
+    {
+        old.force_close();
+    }
+    let entry = config::entry(&t("Name or Number"), "");
     let list = config::group("", &[entry.upcast_ref()]);
     let phone = PhoneRow::new(app, &t("Pick it up to start the call"));
     let form = Form::new(
@@ -215,6 +236,9 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
             }
         }
     });
+
+    // Looks for the number in the phone book.
+    entry.set_text(number);
 
     let field = entry.clone();
     form.open(app, move |app, form| {
@@ -298,7 +322,29 @@ pub fn ask(app: &Rc<App>, number: String, name: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::labels;
+    use super::{labels, link_number};
+
+    #[test]
+    fn links() {
+        for (link, number) in [
+            ("tel:+49-30-23125014", "+49-30-23125014"),
+            ("TEL:030%2023125%20014", "030 23125 014"),
+            ("tel:23125014;phone-context=+4930", "23125014"),
+            ("tel://03023125014", "03023125014"),
+        ] {
+            assert_eq!(link_number(link).as_deref(), Some(number), "{link}");
+        }
+        for bad in [
+            "tel:%2396*5*",
+            "tel:**9",
+            "tel:",
+            "mailto:030@example.org",
+            "03023125014",
+            "tel:030<b>",
+        ] {
+            assert_eq!(link_number(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn names_of_phones() {

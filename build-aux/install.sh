@@ -19,6 +19,10 @@ cache="$prefix/share/icons/hicolor"
 if [ -e "$cache/icon-theme.cache" ]; then
   gtk-update-icon-cache -qft "$cache"
 fi
+# Lets the browser find the app for phone links.
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database -q "$prefix/share/applications"
+fi
 for mo in target/locale/*/LC_MESSAGES/klingeldraht.mo; do
   install -Dm644 "$mo" "$prefix/share/${mo#target/}"
 done

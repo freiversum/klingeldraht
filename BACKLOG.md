@@ -16,6 +16,7 @@ So far only tested against the pretend router:
 - [ ] Contacts: create, edit, delete. WPS. Search for updates
 - [ ] Messages: play, mark, delete. Dial back, block and unblock numbers
 - [ ] Dialing: choose the phone, hang up while it rings and while it dials. When does the call monitor report the call?
+- [ ] Phone links from Firefox and Chrome
 - [ ] Current calls: duration, name of the phone. Music pauses and goes on
 - [ ] Calls missed while the app was off, and after standby
 - [ ] Guest network, waking devices
@@ -30,7 +31,6 @@ So far only tested against the pretend router:
   of the router, import the file it offers into NetworkManager. The documented
   interface only creates an IPsec access (`SetAppVPN`, `SetAppVPNwithPFS`), which
   would work without the web interface but needs a plugin for NetworkManager
-- [ ] Open `tel:` links with the dialog to dial a number
 - [ ] Find contacts in the GNOME overview (search provider)
 - [ ] Do not disturb while somebody is on the phone
 

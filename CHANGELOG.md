@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - List of calls with search and filters, dialing back through the router
 - Dial any number or contact, choose the phone that rings, and hang up before the
   other side answers
+- Phone links on websites open the dialog to dial, if you choose the app for them in the
+  preferences
 - Current calls with their duration, also those made with the phones
 - Pause music while somebody is on the phone, off by default
 - Answering machine: listen, mark, delete

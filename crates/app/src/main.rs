@@ -60,6 +60,11 @@ fn main() -> glib::ExitCode {
                 .ok()
                 .flatten()
                 .unwrap_or(false);
+            // The program itself comes first.
+            let link = line
+                .arguments()
+                .get(1)
+                .map(|a| a.to_string_lossy().into_owned());
             if !background {
                 // Lets the window come to the front after a restart as well.
                 let token = line.platform_data().and_then(|data| {
@@ -68,10 +73,13 @@ fn main() -> glib::ExitCode {
                         .ok()
                         .flatten()
                 });
-                if app.renew(token) {
+                if app.renew(token, link.as_deref()) {
                     return glib::ExitCode::SUCCESS;
                 }
                 app.show();
+                if let Some(link) = link {
+                    app.open_link(link);
+                }
             }
             glib::ExitCode::SUCCESS
         }

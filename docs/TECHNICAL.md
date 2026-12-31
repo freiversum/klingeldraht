@@ -86,6 +86,8 @@ app never scrapes the web interface. What is not documented:
 - Dialing is the dialling help of the router (`X_VoIP`): a phone rings, and the
   number is dialled when it is picked up. The chosen phone is a setting of the
   router and counts for every program. IP phones cannot be chosen.
+- Phone links (`tel:`) only fill in the dialog, nothing is dialled without a click.
+  Links with `*` or `#` are refused, they could change settings of the router.
 - The call monitor knows a phone only as a number. Its name comes from the latest
   call with that phone in the list.
 - `missed.json` in the data folder keeps the date and id of the newest call that was

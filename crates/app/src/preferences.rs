@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::gio;
 
 use crate::app::App;
 use crate::dial::PhoneRow;
@@ -76,6 +77,9 @@ impl Preferences {
         phone.save_changes(app);
         calls.add(&phone.row);
         calls.add(&music_row(app));
+        if let Some(row) = links_row(app) {
+            calls.add(&row);
+        }
 
         let page = |title: String, icon: &str, groups: &[&adw::PreferencesGroup]| {
             let page = adw::PreferencesPage::builder()
@@ -194,6 +198,50 @@ fn saved(app: &Rc<App>, result: Result<(), String>) {
     if let Err(e) = result {
         app.toast(&fill(&t("Not saved: {}"), &e));
     }
+}
+
+const PHONE_LINK: &str = "x-scheme-handler/tel";
+
+/// Which app opens phone links. `None` without an installed desktop file.
+fn links_row(app: &Rc<App>) -> Option<adw::ActionRow> {
+    let id = format!("{}.desktop", crate::APP_ID);
+    let own = gio::AppInfo::all()
+        .into_iter()
+        .find(|a| a.id().as_deref() == Some(id.as_str()))?;
+    let row = adw::ActionRow::builder()
+        .title(t("Phone Links"))
+        .use_markup(false)
+        .build();
+    let button = gtk::Button::builder()
+        .label(t("Use Klingeldraht"))
+        .valign(gtk::Align::Center)
+        .build();
+    row.add_suffix(&button);
+    let update = {
+        let (row, button) = (row.downgrade(), button.downgrade());
+        move || {
+            let (Some(row), Some(button)) = (row.upgrade(), button.upgrade()) else {
+                return;
+            };
+            let current = gio::AppInfo::default_for_type(PHONE_LINK, false);
+            let is_own = current.as_ref().and_then(|a| a.id()).as_deref() == Some(id.as_str());
+            row.set_subtitle(&match &current {
+                _ if is_own => t("Klingeldraht dials numbers on websites"),
+                Some(other) => fill(&t("Opened with {} so far"), &other.display_name()),
+                None => t("Not opened by any app so far"),
+            });
+            button.set_visible(!is_own);
+        }
+    };
+    update();
+    let app = app.clone();
+    button.connect_clicked(move |_| {
+        if let Err(e) = own.set_as_default_for_type(PHONE_LINK) {
+            app.toast(&fill(&t("Not saved: {}"), e.message()));
+        }
+        update();
+    });
+    Some(row)
 }
 
 fn music_row(app: &Rc<App>) -> adw::SwitchRow {

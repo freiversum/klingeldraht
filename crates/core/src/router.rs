@@ -700,10 +700,15 @@ impl Router {
     /// Lets the router call: the own phone rings, and the number is dialled
     /// when it is picked up.
     pub async fn dial(&self, number: &str) -> Result<(), Error> {
+        // Phone books have them with spaces and the like.
+        let number: String = number
+            .chars()
+            .filter(|c| c.is_ascii_digit() || "+*#".contains(*c))
+            .collect();
         self.call(
             "X_VoIP1",
             "X_AVM-DE_DialNumber",
-            &[("NewX_AVM-DE_PhoneNumber", number)],
+            &[("NewX_AVM-DE_PhoneNumber", &number)],
         )
         .await
         .map(drop)
