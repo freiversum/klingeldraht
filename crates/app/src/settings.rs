@@ -1,0 +1,216 @@
+//! Settings of the app: running in the background, and what the user last
+//! chose for faxes.
+
+use std::path::PathBuf;
+
+use gtk::glib;
+
+use crate::APP_ID;
+
+const GROUP: &str = "General";
+const BACKGROUND: &str = "background";
+const FAX: &str = "Fax";
+const NOTIFY: &str = "Notifications";
+
+fn file() -> PathBuf {
+    glib::user_config_dir().join("klingeldraht/settings.ini")
+}
+
+/// `None` until the setup or the user has decided.
+fn stored() -> Option<bool> {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.boolean(GROUP, BACKGROUND))
+        .ok()
+}
+
+/// The last choices for a fax.
+#[derive(Debug, Clone, Default)]
+pub struct Fax {
+    /// The own number that calls.
+    pub line: String,
+    /// The name on top of each page.
+    pub sender: String,
+    pub coarse: bool,
+    /// The printer is set up.
+    pub printer: bool,
+}
+
+pub fn fax() -> Fax {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::NONE);
+    let text = |key| settings.string(FAX, key).map(Into::into);
+    Fax {
+        line: text("line").unwrap_or_default(),
+        sender: text("sender").unwrap_or_else(|_| {
+            // The name of the account is a good start.
+            let name = glib::real_name().to_string_lossy().into_owned();
+            if name == "Unknown" {
+                String::new()
+            } else {
+                name
+            }
+        }),
+        coarse: settings.boolean(FAX, "coarse").unwrap_or(false),
+        printer: settings.boolean(FAX, "printer").unwrap_or(false),
+    }
+}
+
+pub fn set_fax(fax: &Fax) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_string(FAX, "line", &fax.line);
+    settings.set_string(FAX, "sender", &fax.sender);
+    settings.set_boolean(FAX, "coarse", fax.coarse);
+    settings.set_boolean(FAX, "printer", fax.printer);
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
+/// What to report.
+#[derive(Debug, Clone, Copy)]
+pub struct Notify {
+    pub calls: bool,
+    pub missed: bool,
+    pub faxes: bool,
+    /// New ones in the home network.
+    pub devices: bool,
+}
+
+pub fn notify() -> Notify {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::NONE);
+    let on = |key| settings.boolean(NOTIFY, key).unwrap_or(true);
+    Notify {
+        calls: on("calls"),
+        missed: on("missed"),
+        faxes: on("faxes"),
+        devices: on("devices"),
+    }
+}
+
+pub fn set_notify(notify: &Notify) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_boolean(NOTIFY, "calls", notify.calls);
+    settings.set_boolean(NOTIFY, "missed", notify.missed);
+    settings.set_boolean(NOTIFY, "faxes", notify.faxes);
+    settings.set_boolean(NOTIFY, "devices", notify.devices);
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
+pub fn background() -> bool {
+    stored().unwrap_or(false)
+}
+
+/// The setup switches it on and shows the switch, but keeps an earlier choice.
+pub fn suggest_background() -> Result<(), String> {
+    set_background(stored().unwrap_or(true))
+}
+
+/// Without a login there is nothing to start for. The choice stays.
+pub fn no_autostart() {
+    let _ = std::fs::remove_file(autostart());
+}
+
+fn autostart() -> PathBuf {
+    glib::user_config_dir().join(format!("autostart/{APP_ID}.desktop"))
+}
+
+/// The program may have moved, from the home folder to a package for example.
+pub fn repair_autostart() {
+    let Ok(old) = std::fs::read_to_string(autostart()) else {
+        return;
+    };
+    let gone = old
+        .split_once("Exec=\"")
+        .and_then(|(_, rest)| rest.split_once("\" --background"))
+        .is_some_and(|(program, _)| !std::path::Path::new(program).exists());
+    if gone && let Ok(program) = program() {
+        let _ = std::fs::write(autostart(), autostart_entry(&program));
+    }
+}
+
+/// Also adds or removes the start with the session.
+pub fn set_background(on: bool) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_boolean(GROUP, BACKGROUND, on);
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(file().parent().expect("a folder"))?;
+        std::fs::write(file(), settings.to_data())?;
+        let entry = autostart();
+        if on {
+            std::fs::create_dir_all(entry.parent().expect("a folder"))?;
+            std::fs::write(entry, autostart_entry(&program()?))
+        } else {
+            match std::fs::remove_file(entry) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        }
+    };
+    write().map_err(|e| e.to_string())
+}
+
+/// An update has replaced the running program.
+pub fn updated() -> bool {
+    std::env::current_exe().is_ok_and(|path| {
+        let path = path.to_string_lossy();
+        let program = installed(&path);
+        program != path && std::path::Path::new(&program).is_file()
+    })
+}
+
+pub fn program() -> std::io::Result<String> {
+    Ok(installed(&std::env::current_exe()?.to_string_lossy()))
+}
+
+/// Linux marks the path when an update has replaced the running program.
+fn installed(path: &str) -> String {
+    path.strip_suffix(" (deleted)").unwrap_or(path).to_owned()
+}
+
+fn autostart_entry(program: &str) -> String {
+    // Quoting as the desktop entry specification asks for.
+    let mut quoted = String::new();
+    for c in program.chars() {
+        match c {
+            '"' | '`' | '$' => quoted.push_str(&format!("\\\\{c}")),
+            '\\' => quoted.push_str("\\\\\\\\"),
+            '%' => quoted.push_str("%%"),
+            c => quoted.push(c),
+        }
+    }
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Klingeldraht\nExec=\"{quoted}\" --background\n\
+         Icon={APP_ID}\nX-GNOME-UsesNotifications=true\n"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn program_after_an_update() {
+        assert_eq!(
+            installed("/usr/bin/klingeldraht (deleted)"),
+            "/usr/bin/klingeldraht"
+        );
+        assert_eq!(installed("/usr/bin/klingeldraht"), "/usr/bin/klingeldraht");
+    }
+
+    #[test]
+    fn program_is_quoted() {
+        let entry = autostart_entry("/opt/a b/100%/$x");
+        assert!(
+            entry.contains("Exec=\"/opt/a b/100%%/\\\\$x\" --background\n"),
+            "{entry}"
+        );
+    }
+}

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Headless test of the app against the pretend router, in a session of its
+# own: real desktop, keyring, settings and router are not touched.
+#   build-aux/ui-test/run.sh [OUTDIR]     screenshots and notifications
+# LIFE=1 tests the background, updates and forgetting the login instead.
+# FAX=1 tests faxes: receiving, sending and the printer.
+# CONFIG=1 tests the settings of the router.
+# DEVICES=1 tests the page of a device and the report of new ones.
+# ACTIONS=1 tests blocking, deleting, dialing and searching.
+# SHOTS=1 takes the English screenshots for the README.
+# LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out="${1:-target/ui-test}"; mkdir -p "$out"; out="$(realpath "$out")"
+: > "$out/notifications.jsonl"
+cargo build -q -p klingeldraht -p fake-box
+here="$PWD/build-aux/ui-test"; bin="$PWD/target/debug"
+
+# A runtime folder of its own, or a second document portal would take over
+# the real one. Short, because socket paths have a limit.
+rt="$(mktemp -d "/run/user/$(id -u)/kld-XXXX")"
+tmp="$(mktemp -d)"
+cleanup() {
+  for m in $(awk -v rt="$rt" 'index($2, rt) == 1 {print $2}' /proc/mounts); do fusermount3 -u "$m" || true; done
+  rm -rf --one-file-system "${rt:?}" "${tmp:?}"
+}
+trap cleanup EXIT
+export XDG_RUNTIME_DIR="$rt" GDK_DEBUG=no-portals ADW_DISABLE_PORTAL=1 GIO_USE_VFS=local
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache"
+export GSETTINGS_BACKEND=memory LANGUAGE=de LANG=de_DE.UTF-8
+monitor=1000x1000 port=11012 offset=0
+if [ -n "${LOOK:-}" ]; then
+  export ADW_DEBUG_COLOR_SCHEME=prefer-dark; monitor=360x720 port=1 offset=1
+fi
+[ -z "${LIFE:-}" ] || { port=11014 offset=2; }
+[ -z "${FAX:-}" ] || { port=11015 offset=3; }
+[ -z "${CONFIG:-}" ] || { port=11016 offset=4; }
+[ -z "${SHOTS:-}" ] || { port=11019 offset=7; export LANGUAGE=en LANG=en_US.UTF-8; }
+[ -z "${ACTIONS:-}" ] || { port=11018 offset=6; }
+[ -z "${DEVICES:-}" ] || { port=11017 offset=5; export KLINGELDRAHT_DEVICES=1000; }
+unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK DISPLAY
+mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_CONFIG_HOME"
+printf login > "$XDG_DATA_HOME/keyrings/default"
+
+timeout 58 dbus-run-session -- bash -s "$out" "$here" "$bin" "$tmp" "$monitor" "$port" "$offset" >"$out/log.txt" 2>&1 <<'INNER' && status=0 || status=$?
+set -euo pipefail
+out="$1"; here="$2"; bin="$3"; tmp="$4" monitor="$5" port="$6" offset="$7"
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
+/usr/lib/at-spi-bus-launcher --launch-immediately & sleep 0.3
+/usr/lib/at-spi2-registryd &
+python3 -I "$here/notifications.py" "$out/notifications.jsonl" &
+mkfifo "$tmp/box"
+"$bin/fake-box" "$offset" < "$tmp/box" > "$tmp/box.log" &
+exec 3> "$tmp/box"
+mutter --headless --no-x11 --wayland --virtual-monitor "$monitor" --wayland-display kld >"$tmp/mutter.log" 2>&1 &
+for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/kld" ] && break; sleep 0.1; done
+export WAYLAND_DISPLAY=kld GDK_BACKEND=wayland GTK_A11Y=atspi
+export KLINGELDRAHT_SILENT=1 KLINGELDRAHT_INTERVAL=250
+export KLINGELDRAHT_CAPI=$((15031 + offset)) KLINGELDRAHT_PRINTER=$((18700 + offset))
+# Asks for no password and changes no printer, but tells what it was asked.
+mkdir -p "$tmp/bin"; printf '#!/bin/sh\necho "$@" >> "%s/pkexec"\n' "$tmp" > "$tmp/bin/pkexec"; chmod +x "$tmp/bin/pkexec"
+export PATH="$tmp/bin:$PATH"
+[ "$port" != 1 ] || export KLINGELDRAHT_CAPI=1
+export KLINGELDRAHT_ROUTER=127.0.0.1:$((49100 + offset)):$port
+python3 -I "$here/drive.py" "$bin/klingeldraht" "$tmp/box" "$out"
+INNER
+grep -E '^(ok|FAILED|Traceback|[A-Za-z]+Error)|klingeldraht:|CRITICAL|WARNING' "$out/log.txt" || true
+exit "$status"

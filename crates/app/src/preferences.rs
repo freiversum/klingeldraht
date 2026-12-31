@@ -1,0 +1,190 @@
+//! The preferences of the app itself. What belongs to the router has a page
+//! of its own, see [`crate::config`].
+
+use std::rc::Rc;
+
+use adw::prelude::*;
+
+use crate::app::App;
+use crate::settings::{self, Fax, Notify};
+use crate::text::{fill, t};
+
+pub struct Preferences {
+    pub dialog: adw::PreferencesDialog,
+    printer: adw::ActionRow,
+    printer_button: gtk::Button,
+    test: adw::ActionRow,
+}
+
+impl Preferences {
+    pub fn new(app: &Rc<App>) -> Self {
+        let general = adw::PreferencesGroup::builder().title(t("General")).build();
+        general.add(&background_row(app));
+
+        let notify = adw::PreferencesGroup::builder()
+            .title(t("Notifications"))
+            .build();
+        let notice = |title: String, field: fn(&mut Notify) -> &mut bool| {
+            let row = adw::SwitchRow::builder()
+                .title(title)
+                .active(*field(&mut settings::notify()))
+                .build();
+            let app = app.clone();
+            row.connect_active_notify(move |row| {
+                let mut notify = settings::notify();
+                *field(&mut notify) = row.is_active();
+                saved(&app, settings::set_notify(&notify));
+            });
+            row
+        };
+        notify.add(&notice(t("Incoming Calls"), |n| &mut n.calls));
+        notify.add(&notice(t("Missed Calls"), |n| &mut n.missed));
+        notify.add(&notice(t("Received Faxes"), |n| &mut n.faxes));
+        let devices = notice(t("New Devices in the Home Network"), |n| &mut n.devices);
+        devices.connect_active_notify({
+            let app = app.clone();
+            move |_| app.follow_devices()
+        });
+        notify.add(&devices);
+
+        let printer_button = gtk::Button::builder().valign(gtk::Align::Center).build();
+        printer_button.connect_clicked({
+            let app = app.clone();
+            move |_| app.switch_printer()
+        });
+        let printer = adw::ActionRow::builder()
+            .title(t("Printer “Klingeldraht Fax”"))
+            .build();
+        printer.add_suffix(&printer_button);
+        let test = adw::ActionRow::builder().title(t("Test Fax")).build();
+        test.add_suffix(
+            &gtk::Button::builder()
+                .label(t("Send…"))
+                .valign(gtk::Align::Center)
+                .action_name("app.test-fax")
+                .build(),
+        );
+        let tools = adw::PreferencesGroup::new();
+        tools.add(&printer);
+        tools.add(&test);
+
+        let page = adw::PreferencesPage::new();
+        page.add(&general);
+        page.add(&notify);
+        page.add(&fax(app));
+        page.add(&tools);
+        let dialog = adw::PreferencesDialog::builder()
+            .title(t("Preferences"))
+            .content_width(520)
+            .content_height(720)
+            .build();
+        dialog.add(&page);
+        let this = Self {
+            dialog,
+            printer,
+            printer_button,
+            test,
+        };
+        this.update_printer(settings::fax().printer);
+        this
+    }
+
+    /// What the test does, or why it cannot be done now.
+    pub fn update_test(&self, state: &str) {
+        self.test.set_subtitle(state);
+    }
+
+    pub fn update_printer(&self, on: bool) {
+        self.printer.set_subtitle(&if on {
+            t("Pick it in the print dialog of any program")
+        } else {
+            t("Lets every program send a fax by printing")
+        });
+        self.printer_button
+            .set_label(&if on { t("Remove…") } else { t("Set Up…") });
+    }
+}
+
+/// The same values the dialog for sending starts with.
+fn fax(app: &Rc<App>) -> adw::PreferencesGroup {
+    let old = settings::fax();
+    let lines = {
+        let state = app.state.borrow();
+        state
+            .data
+            .as_ref()
+            .map(|d| d.numbers.clone())
+            .unwrap_or_default()
+    };
+    let save = |app: &Rc<App>, change: &dyn Fn(&mut Fax)| {
+        let mut fax = settings::fax();
+        change(&mut fax);
+        saved(app, settings::set_fax(&fax));
+    };
+    let sender = adw::EntryRow::builder()
+        .title(t("Sender Name"))
+        .text(&old.sender)
+        .show_apply_button(true)
+        .build();
+    sender.connect_apply({
+        let app = app.clone();
+        move |row| save(&app, &|f| f.sender = row.text().trim().to_owned())
+    });
+    let from = adw::ComboRow::builder()
+        .title(t("Send From"))
+        .model(&gtk::StringList::new(
+            &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+        ))
+        .visible(lines.len() > 1)
+        .build();
+    if let Some(at) = lines.iter().position(|l| *l == old.line) {
+        from.set_selected(at as u32);
+    }
+    from.connect_selected_notify({
+        let app = app.clone();
+        move |row| {
+            if let Some(line) = lines.get(row.selected() as usize) {
+                save(&app, &|f| f.line = line.clone());
+            }
+        }
+    });
+    let fine = adw::SwitchRow::builder()
+        .title(t("Fine Resolution"))
+        .subtitle(t("Easier to read, takes longer"))
+        .active(!old.coarse)
+        .build();
+    fine.connect_active_notify({
+        let app = app.clone();
+        move |row| save(&app, &|f| f.coarse = !row.is_active())
+    });
+    let group = adw::PreferencesGroup::builder().title(t("Fax")).build();
+    group.add(&sender);
+    group.add(&from);
+    group.add(&fine);
+    group
+}
+
+fn saved(app: &Rc<App>, result: Result<(), String>) {
+    if let Err(e) = result {
+        app.toast(&fill(&t("Not saved: {}"), &e));
+    }
+}
+
+/// Also part of the setup.
+pub fn background_row(app: &Rc<App>) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder()
+        .title(t("Run in Background"))
+        .subtitle(t(
+            "Reports calls without a window and starts when you log in",
+        ))
+        .active(settings::background())
+        .build();
+    row.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_background(row.is_active()));
+            app.update_hold();
+        }
+    });
+    row
+}

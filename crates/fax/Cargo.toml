@@ -1,0 +1,16 @@
+[package]
+name = "klingeldraht-fax"
+description = "Sends faxes through a FRITZ!Box, with a modem in software"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["process", "fs"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+
+[build-dependencies]
+pkg-config = "0.3"
+
+[dev-dependencies]
+fake-box.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "klingeldraht"
+description = "Calls and home network of a FRITZ!Box for GNOME"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+klingeldraht-core.workspace = true
+klingeldraht-fax.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+gettext-rs = { version = "0.7", features = ["gettext-system"] }
+gtk = { package = "gtk4", version = "0.11.4", features = ["v4_20"] }
+adw = { package = "libadwaita", version = "0.9.2", features = ["v1_9"] }
+qrcode = { version = "0.15", default-features = false }
+gst = { package = "gstreamer", version = "0.25.4" }

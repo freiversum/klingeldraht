@@ -1,0 +1,914 @@
+#!/usr/bin/env python3
+"""Goes through the setup and some calls, for run.sh."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, Gio, GLib  # noqa: E402
+
+binary, box, out = sys.argv[1:4]
+APP = "de.linuxundich.Klingeldraht"
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+fake = open(box, "w", buffering=1)
+
+
+# The names are German here, the screenshots for the README are not.
+english = {}
+if os.environ.get("SHOTS"):
+    with open(os.path.dirname(__file__) + "/../../po/de.po") as f:
+        pairs = re.findall(r'^msgid "(.+)"\nmsgstr "(.+)"$', f.read(), re.M)
+    english = {german: source for source, german in reversed(pairs)}
+
+
+def ok(text):
+    print("ok", text, flush=True)
+
+
+def until(check, what, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            if found := check():
+                return found
+        except GLib.Error:
+            pass
+        time.sleep(0.1)
+    sys.exit(f"FAILED {what}; visible: {texts()}")
+
+
+def nodes():
+    desktop = Atspi.get_desktop(0)
+    todo = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+    todo = [a for a in todo if a and "lingeldraht" in (a.get_name() or "")]
+    while todo:
+        node = todo.pop()
+        if node is None:
+            continue
+        yield node
+        todo += [node.get_child_at_index(i) for i in reversed(range(node.get_child_count()))]
+
+
+def showing(node):
+    return node.get_state_set().contains(Atspi.StateType.SHOWING)
+
+
+def texts():
+    return [(n.get_role_name(), n.get_name().replace("\u00a0", " ")) for n in nodes() if n.get_name() and showing(n)]
+
+
+def see(text):
+    text = english.get(text, text)
+    until(lambda: any(text in n for _, n in texts()), f"no text {text!r}")
+    ok(f"shows {text!r}")
+
+
+def node(name, *roles):
+    name = english.get(name, name)
+    return until(
+        lambda: next((n for n in nodes() if n.get_name() == name and n.get_role_name() in roles and showing(n)), None),
+        f"no {roles} {name!r}",
+    )
+
+
+def press(name):
+    node(name, "button", "push button", "radio button").get_action_iface().do_action(0)
+
+
+def press_in_dialog(name):
+    """The window below has buttons with the same name; the dialog comes last."""
+    node(name, "button")
+    found = [n for n in nodes() if n.get_name() == name and n.get_role_name() == "button" and showing(n)]
+    found[-1].get_action_iface().do_action(0)
+    time.sleep(0.5)
+
+
+def action(name, parameter=None):
+    bus.call_sync(APP, "/" + APP.replace(".", "/"), "org.gtk.Actions", "Activate",
+                  GLib.Variant("(sava{sv})", (name, [parameter] if parameter else [], {})), None, 0, 5000, None)
+
+
+def shot(name):
+    time.sleep(0.6)
+    file = f"{out}/{name}.png"
+    before = os.stat(file).st_mtime_ns if os.path.exists(file) else 0
+    action("shot", GLib.Variant("s", file))
+    until(lambda: os.path.exists(file) and os.stat(file).st_mtime_ns != before, f"no image {name}")
+
+
+def notes():
+    with open(f"{out}/notifications.jsonl") as f:
+        return [json.loads(line) for line in f]
+
+
+def note(method, text, since):
+    until(lambda: any(n["method"] == method and text in json.dumps(n, ensure_ascii=False) for n in notes()[since:]),
+          f"no {method} {text!r} in {notes()[since:]}")
+    ok(f"{method} {text!r}")
+
+
+def running():
+    return bus.call_sync("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner",
+                         GLib.Variant("(s)", (APP,)), None, 0, 5000, None).unpack()[0]
+
+
+def password(text):
+    field = node("Kennwort", "text", "entry", "password text")
+    field.get_editable_text_iface().set_text_contents(text)
+
+
+def switch(name):
+    """The row and the switch in it have the same name; the inner one comes last."""
+    node(name, "switch")
+    found = [n for n in nodes() if n.get_name() == name and n.get_role_name() == "switch" and showing(n)]
+    found[-1].get_action_iface().do_action(0)
+
+
+def gone(text):
+    until(lambda: not any(text in n for _, n in texts()), f"still shows {text!r}")
+    ok(f"no longer shows {text!r}")
+
+
+def go(title):
+    """Picks a page in the sidebar."""
+    if os.environ.get("LOOK"):
+        press("Zurück")
+        time.sleep(0.5)
+    item = node(title, "label")  # the first one is in the sidebar
+    while item.get_role_name() != "list item":
+        item = item.get_parent()
+    place, row = item.get_parent(), item.get_index_in_parent()
+    for _ in range(60):
+        focus = next((n for n in nodes() if n.get_state_set().contains(Atspi.StateType.FOCUSED)), None)
+        if focus and focus.get_parent() == place:
+            at = focus.get_index_in_parent()
+            if at == row:
+                break
+            key(0xFF54 if at < row else 0xFF52)  # Down, Up
+        else:
+            key(0xFF09)  # Tab
+        time.sleep(0.1)
+    else:
+        sys.exit(f"FAILED the keyboard does not reach {title!r}")
+    key(0xFF0D)
+    time.sleep(0.5)
+
+
+def write(name, text):
+    field = node(name, "text", "entry")
+    field.get_editable_text_iface().set_text_contents(text)
+
+
+def faxes():
+    go("Fax")
+    see("Die Box hat das letzte Fax nicht abgelegt")
+    fake.write("fax\n")
+    note("AddNotification", "Fax von Marlene Vogt", 0)
+    assert not any("Verpasst" in json.dumps(n) for n in notes()), "the fax counts as a missed call"
+    see("Neu")
+    gone("Die Box hat das letzte Fax nicht abgelegt")
+    shot("30-fax")
+    since = len(notes())
+    action("open-fax", GLib.Variant("u", 7))
+    node("Speichern …", "button", "push button")
+    note("RemoveNotification", "fax-7", since)
+    time.sleep(0.5)
+    shot("31-fax-open")
+    press("Zurück")
+    gone("Neu")
+
+    # Print into the app, as CUPS does.
+    preferences()
+    shot("38-preferences")
+    press("Einrichten …")
+    see("Drucker ist eingerichtet")
+    close("Benachrichtigungen")
+    asked = open(f"{os.environ['HOME']}/pkexec").read()
+    assert "-p Klingeldraht_Fax" in asked and "-m everywhere" in asked, asked
+    letter = f"{os.environ['HOME']}/Mietvertrag.ps"
+    with open(letter, "w") as f:
+        f.write("%!PS\n/Helvetica findfont 26 scalefont setfont 72 720 moveto (Mietvertrag) show showpage\n"
+                "72 720 moveto /Helvetica findfont 14 scalefont setfont (Seite 2) show showpage\n")
+    pdf = letter.replace(".ps", ".pdf")
+    subprocess.run(["gs", "-q", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", f"-sOutputFile={pdf}", letter], check=True)
+    port = os.environ["KLINGELDRAHT_PRINTER"]
+    subprocess.run(["ipptool", "-q", "-V", "1.1", "-f", pdf, f"ipp://localhost:{port}/ipp/print", "print-job.test"],
+                   check=False)
+    see("2 Seiten")
+    write("An", "040 66969-118")
+    see("An Marlene Vogt")
+    time.sleep(0.5)
+    shot("32-send")
+    press("Senden")
+    see("Seite 1 von 2")
+    shot("33-sending")
+    see("Fax zugestellt")
+    shot("34-sent")
+    press_in_dialog("Schließen")
+    gone("Fax zugestellt")
+    see("2 Seiten · Zugestellt")
+
+    # Nobody there, and the window of the fax is closed meanwhile.
+    since = len(notes())
+    action("resend-fax", GLib.Variant("u", 1))
+    see("2 Seiten")
+    write("An Marlene Vogt", "030 23125999")
+    time.sleep(0.6)
+    press("Senden")
+    see("Fax nicht zugestellt")
+    see("Besetzt")
+    press_in_dialog("Schließen")
+    see("2 Seiten · Besetzt")
+    action("resend-fax", GLib.Variant("u", 1))
+    time.sleep(1)
+    press("Senden")
+    time.sleep(0.3)
+    key(0xFF1B)
+    see("An Marlene Vogt")
+    note("AddNotification", "Fax zugestellt", since)
+    shot("35-faxes")
+    action("open-sent-fax", GLib.Variant("u", 2))
+    see("Seite 1 von 2")
+    shot("36-open-sent")
+    action("delete-fax", GLib.Variant("u", 2))
+    see("Fax löschen?")
+    press("Löschen")
+    gone("Besetzt")
+    preferences()
+    press("Entfernen …")
+    see("Drucker entfernt")
+
+    # From one own number to the other, the last fax came in on the second.
+    see("Schickt eine Testseite von einer deiner Nummern an die andere")
+    action("test-fax")
+    see("Testseite · 1 Seite")
+    shot("37-test-fax")
+    press_in_dialog("Senden")
+    see("Fax zugestellt")
+    press_in_dialog("Schließen")
+    close("Benachrichtigungen")
+    see("1 Seite · Zugestellt")
+
+    # Not wanted any more.
+    preferences()
+    switch("Empfangene Faxe")
+    close("Benachrichtigungen")
+    time.sleep(0.5)
+    preferences()
+    assert not is_on("Empfangene Faxe") and is_on("Verpasste Anrufe")
+    ok("keeps what to report")
+
+
+def config():
+    go("Box-Einstellungen")
+    see("Nimmt nach 20 Sekunden ab")
+    see("4711 → 01713920021")
+    see("Mo. bis Fr. · 06:30 · Mobilteil 1")
+    shot("40-settings")
+    switch("Rufumleitung")
+    switch("Anrufbeantworter")
+    time.sleep(0.5)
+    assert is_on("Rufumleitung") and not is_on("Anrufbeantworter")
+    go("Übersicht")
+    go("Box-Einstellungen")
+    time.sleep(0.5)
+    assert is_on("Rufumleitung") and not is_on("Anrufbeantworter")
+    ok("switches are kept by the router")
+    switch("WLAN")
+    see("WLAN ausschalten?")
+    press("Abbrechen")
+    time.sleep(0.4)
+    assert is_on("WLAN")
+    switch("WLAN")
+    see("WLAN ausschalten?")
+    press("Ausschalten")
+    time.sleep(0.8)
+    assert not is_on("WLAN")
+    switch("WLAN")
+    ok("asks before the Wi-Fi goes off")
+
+    open_row("Gastzugang")
+    see("Den Namen kannst du nur ändern")
+    password("kurz")
+    press("Speichern")
+    see("Das Kennwort braucht 8 bis 63 Zeichen")
+    shot("41-guest")
+    password("Beispiel-Neu-2027")
+    press("Speichern")
+    see("Gastzugang gespeichert")
+
+    open_row("Entsperren …")
+    see("Volle Rechte nötig")
+    time.sleep(0.6)
+    password("falsch")
+    press("Entsperren")
+    see("Benutzername oder Kennwort ist falsch.")
+    shot("42-unlock")
+    password("Beispiel-1")
+    press("Entsperren")
+    see("FRITZ!OS 8.54")
+    open_row("Nach Updates suchen")
+    see("FRITZ!OS 8.60 installieren …")
+    see("Adressen von 192.168.178.20 bis 192.168.178.200")
+    see("SMB an · FTP aus")
+    open_row("Zeitserver")
+    write("Zweiter Server", "zeit.example.org")
+    press("Speichern")
+    see("ntp.example.org, zeit.example.org")
+    open_row("Heimnetz")
+    write("Letzte Adresse", "192.168.178.10")
+    press("Speichern")
+    see("Die erste Adresse liegt hinter der letzten.")
+    shot("43-network")
+    write("Letzte Adresse", "192.168.178.150")
+    press("Speichern")
+    see("Adressen von 192.168.178.20 bis 192.168.178.150")
+    open_row("Portfreigaben")
+    see("Portfreigabe hinzufügen …")
+    shot("44-system")
+    open_row("Portfreigabe hinzufügen …")
+    see("Jeder im Internet")
+    write("Name", "Test")
+    write("Port im Internet", "443")
+    press("Hinzufügen")
+    see("Dieser Port ist schon freigegeben.")
+    shot("45-port")
+    write("Port im Internet", "8443")
+    press("Hinzufügen")
+    see("2 aktiv")
+    open_row("Einstellungen sichern …")
+    see("Kennwort wiederholen")
+    shot("46-backup")
+    key(0xFF1B)
+    time.sleep(0.5)
+    file = f"{os.environ['HOME']}/box.export"
+    action("test-backup", GLib.Variant("(ss)", ("Geheim-1", file)))
+    see("Einstellungen gesichert")
+    assert "END OF EXPORT" in open(file).read() and os.stat(file).st_mode & 0o777 == 0o600
+    open_row("Box neu starten …")
+    see("Box neu starten?")
+    shot("47-restart")
+    press("Neu starten")
+    see("Die Box startet neu")
+    press("Sperren")
+    see("Entsperren …")
+    gone("FRITZ!OS 8.54")
+    action("rename-device", GLib.Variant("(ss)", ("02:00:5E:10:00:30", "Arbeitszimmer-PC")))
+    write("Name", "Werkstatt-PC")
+    press("Umbenennen")
+    see("Gerät umbenannt")
+    go("Geräte")
+    see("Werkstatt-PC")
+
+
+def pick_profile(now, direction, steps):
+    see(now)
+    open_row("Zugangsprofil")
+    for _ in range(steps):
+        key(direction)
+    key(0xFF0D)
+    time.sleep(0.5)
+
+
+def mesh():
+    press("Mesh")
+    see("WLAN 5 GHz · Signal 71 %")
+    see("Kabel zu fritz.box · FRITZ!OS 8.54 · 1 verbunden")
+    see("FRITZ!OS 8.54 · 3 verbunden")
+    see("Nicht erreichbar")
+    gone("Arbeitszimmer-PC")
+    shot("68-mesh")
+
+
+def devices():
+    go("Geräte")
+    mesh()
+    action("search")
+    time.sleep(0.5)
+    for letter in "tablet":
+        key(ord(letter))
+    gone("Heimserver")
+    see("Tablet Ida")
+    see("Mesh Repeater")
+    shot("69-mesh-search")
+    key(0xFF1B)
+    see("Heimserver")
+    press("Update installieren …")
+    see("Repeater Flur aktualisieren?")
+    shot("70-mesh-update")
+    press("Installieren")
+    see("Repeater Flur installiert sein Update")
+    gone("Update installieren …")
+    press("Liste")
+    see("192.168.178.36 · WLAN 5 GHz · über Repeater Flur")
+    open_row("Tablet Ida")
+    see("Internet erlauben")
+    see("1:24 von 2:00 Stunden")
+    see("71 %")
+    see("Kinder & Co")
+    shot("60-device")
+    switch("Internet erlauben")
+    see("Internet gesperrt")
+    time.sleep(0.8)
+    assert not is_on("Internet erlauben")
+    press("45 Minuten mehr")
+    see("45 Zusatzminuten laufen")
+    time.sleep(0.5)
+    press("45 Minuten mehr")
+    see("45 Zusatzminuten warten")
+    shot("61-device-blocked")
+    switch("Bei Zugriff aufwecken")
+    see("Die Box weckt das Gerät bei Zugriff")
+    time.sleep(0.8)
+    assert is_on("Bei Zugriff aufwecken")
+    action("ticket")
+    see("428 317")
+    shot("62-ticket")
+    press_in_dialog("Kopieren")
+    time.sleep(0.5)
+    got = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=5).stdout
+    assert got == "428317", got
+    for _ in range(11):
+        action("ticket")
+        time.sleep(0.25)
+        key(0xFF1B)
+    time.sleep(0.5)
+    action("ticket")
+    see("Alle Tickets verwerfen?")
+    shot("63-discard")
+    press("Verwerfen")
+    see("428 317")
+    key(0xFF1B)
+    time.sleep(0.5)
+    pick_profile("Kinder & Co", 0xFF52, 2)  # Up
+    see("Profil geändert")
+    see("Standard")
+    gone("45 Minuten mehr")
+    press("Zurück")
+    see("Internet gesperrt")
+    shot("64-devices")
+
+    # This computer: only after a question.
+    open_row("Notebook Küche")
+    see("Internet erlauben")
+    see("Standard")
+    gone("45 Minuten mehr")
+    pick_profile("Standard", 0xFF54, 1)  # Down
+    see("Profil dieses Rechners ändern?")
+    press("Abbrechen")
+    time.sleep(0.5)
+    gone("Unbeschränkt")
+    see("Standard")
+    switch("Internet erlauben")
+    see("Diesen Rechner sperren?")
+    shot("65-own")
+    press("Abbrechen")
+    time.sleep(0.5)
+    assert is_on("Internet erlauben")
+    switch("Internet erlauben")
+    see("Diesen Rechner sperren?")
+    press("Sperren")
+    see("Internet gesperrt")
+    time.sleep(0.8)
+    assert not is_on("Internet erlauben")
+    switch("Internet erlauben")
+    see("Internet erlaubt")
+    press("Zurück")
+
+    # No parental controls for a repeater.
+    open_row("Repeater Flur")
+    see("LAN 2")
+    gone("Internet erlauben")
+    press("Zurück")
+    open_row("Arbeitszimmer-PC")
+    see("Offline")
+    shot("66-offline")
+    press("Zurück")
+
+    # What was there at first is not new, also after a restart.
+    press("Schließen")
+    until(lambda: not texts(), "window still there")
+    assert not any("Neues Gerät" in json.dumps(n, ensure_ascii=False) for n in notes())
+    ok("does not report known devices")
+    since = len(notes())
+    fake.write("join\n")
+    note("AddNotification", "Neues Gerät im Heimnetz", since)
+    note("AddNotification", "Handy Jonas · WLAN", since)
+    mac = GLib.Variant("s", "02:00:5E:10:00:40")
+    action("block-device", mac)
+    note("AddNotification", "Internet gesperrt für Handy Jonas", since)
+    time.sleep(2.5)
+    assert len([n for n in notes()[since:] if "Neues Gerät" in json.dumps(n, ensure_ascii=False)]) == 1
+    ok("reports a new device once")
+    action("device", mac)
+    see("192.168.178.40")
+    see("Internet erlauben")
+    assert not is_on("Internet erlauben")
+    shot("67-from-notification")
+
+
+def is_on(name):
+    found = [n for n in nodes() if n.get_name() == name and n.get_role_name() == "switch" and showing(n)]
+    return found[-1].get_state_set().contains(Atspi.StateType.CHECKED)
+
+
+def open_row(title):
+    """Presses a row in a list."""
+    see(title)
+    action("press-row", GLib.Variant("s", title))
+    time.sleep(0.5)
+
+
+def preferences():
+    action("preferences")
+    see("Benachrichtigungen")
+    time.sleep(0.5)
+
+
+def close(title=None):
+    time.sleep(0.4)
+    key(0xFF1B)  # Escape
+    if title:
+        # With a toast in the dialog, the first one only takes that away.
+        time.sleep(0.8)
+        if any(title in n for _, n in texts()):
+            key(0xFF1B)
+        gone(title)
+    time.sleep(0.5)
+
+
+def contacts():
+    action("add-contact", GLib.Variant("s", "02214710233"))
+    see("Rufnummern")
+    press("Speichern")
+    see("Gib einen Namen ein.")
+    shot("51-new-contact")
+    write("Name", "Möbel & Söhne")
+    press("Speichern")
+    see("Kontakt gespeichert")
+    see("Privat · 02214710233")
+    action("edit-contact", GLib.Variant("(uu)", (0, 2)))
+    see("Leere ein Feld")
+    shot("50-contact")
+    write("Name", "Jonas Albrecht-Vogt")
+    press("Speichern")
+    see("Jonas Albrecht-Vogt")
+    see("Mobil, Privat")
+    action("delete-contact", GLib.Variant("(uu)", (0, 2)))
+    see("Kontakt löschen?")
+    press("Löschen")
+    gone("Jonas Albrecht-Vogt")
+
+
+def join():
+    action("join-by-button")
+    see("WPS ist aus")
+    shot("52-wps-off")
+    press("Einschalten")
+    see("Drücke die Taste am Gerät")
+    shot("53-wps")
+    if os.environ.get("LOOK"):
+        close("Benachrichtigungen")
+        return
+    see("Gerät verbunden")
+    shot("54-wps-done")
+    close()
+
+
+def pages():
+    go("Anrufe")
+    see("Eingehend · 01713920021 · 4 Min.")
+    shot("5-calls")
+    go("Anrufbeantworter")
+    see("Jonas Albrecht")
+    shot("6-messages")
+    action("play-message", GLib.Variant("(uu)", (0, 3)))
+    see("0:01 / 0:06")
+    shot("7-playing")
+    gone("Neu")
+    press("Pause")
+    node("Abspielen", "button", "push button")
+    go("Fax")
+    see("nicht abgelegt")
+    see("Die Box hat das letzte Fax nicht abgelegt")
+    if os.environ.get("LOOK"):
+        # The router takes no faxes, so there is no test either.
+        preferences()
+        see("Die Box nimmt von diesem Rechner keine Faxe an")
+        action("test-fax")
+        time.sleep(0.5)
+        gone("Testfax senden")
+        shot("38-preferences")
+        close("Benachrichtigungen")
+    shot("29-fax")
+    press("Hinweis schließen")
+    gone("Die Box hat das letzte Fax nicht abgelegt")
+    go("Telefonbuch")
+    see("Privat · 040 66969-118")
+    shot("8-contacts")
+    if not os.environ.get("LOOK"):
+        contacts()
+    else:
+        action("edit-contact", GLib.Variant("(uu)", (0, 2)))
+        see("Kontakt bearbeiten")
+        shot("50-contact")
+        close()
+    go("Geräte")
+    see("192.168.178.5 · LAN 1")
+    see("1,9 Gbit/s")
+    shot("20-devices")
+    if os.environ.get("LOOK"):
+        mesh()
+        press("Liste")
+        open_row("Tablet Ida")
+        see("1:24 von 2:00 Stunden")
+        shot("60-device")
+        press("Zurück")
+        time.sleep(0.8)
+    go("WLAN")
+    see("2,4 GHz · 5 GHz")
+    shot("21-wifi")
+    join()
+    go("Box-Einstellungen")
+    see("Status-Mails")
+    shot("28-settings")
+    go("Internet")
+    see("Glasfaser · seit 12 Tagen")
+    see("2001:db8:42:100::/56")
+    see("−18,4 dBm")
+    time.sleep(3)  # for the curve to grow
+    shot("22-internet")
+
+
+def screenshots():
+    shot("overview")
+    go("Anrufe")
+    see("Jonas Albrecht")
+    shot("calls")
+    go("Geräte")
+    press("Mesh")
+    see("Mesh Repeater")
+    shot("mesh")
+    go("Internet")
+    see("Glasfaser")
+    time.sleep(12)  # for the curve to grow
+    shot("internet")
+
+
+REMOTE = "org.gnome.Mutter.RemoteDesktop"
+keys = None
+
+
+def key(symbol):
+    """Without a keyboard, no window ever becomes active in the headless session."""
+    global keys
+    if not keys:
+        keys = bus.call_sync(REMOTE, "/org/gnome/Mutter/RemoteDesktop", REMOTE, "CreateSession",
+                             None, None, 0, 5000, None).unpack()[0]
+        bus.call_sync(REMOTE, keys, REMOTE + ".Session", "Start", None, None, 0, 5000, None)
+    for pressed in (True, False):
+        bus.call_sync(REMOTE, keys, REMOTE + ".Session", "NotifyKeyboardKeysym",
+                      GLib.Variant("(ub)", (symbol, pressed)), None, 0, 5000, None)
+        time.sleep(0.05)
+
+
+key(0xFFE1)  # Shift
+app = subprocess.Popen([binary])
+see("Mit der Box verbinden")
+see("FRITZ!Box 0000")
+shot("1-login")
+password("falsch")
+press("Verbinden")
+see("Benutzername oder Kennwort ist falsch.")
+shot("2-wrong-password")
+password("Beispiel-1")
+press("Verbinden")
+if os.environ.get("LOOK"):  # only the pages, with the call monitor off
+    see("#96*5*")
+    shot("3-monitor-off")
+    press("Später einrichten")
+    see("Der Anrufmonitor der Box ist aus")
+    shot("4-home")
+    press("Einschalten …")
+    see("#96*5*")
+    press("Später einrichten")
+    see("Der Anrufmonitor der Box ist aus")
+    time.sleep(0.6)
+    pages()
+    app.terminate()
+    sys.exit()
+see("Bereit für Anrufe")
+shot("3-ready")
+entry = f"{os.environ['XDG_CONFIG_HOME']}/autostart/{APP}.desktop"
+assert f'Exec="{binary}" --background' in open(entry).read()
+ok("starts with the session")
+press("Fertig")
+see("Wartet auf Anrufe")
+see("Letzte Anrufe")
+shot("4-home")
+if os.environ.get("SHOTS"):
+    screenshots()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("FAX"):
+    faxes()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("DEVICES"):
+    devices()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("CONFIG"):
+    config()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if not os.environ.get("LIFE") and not os.environ.get("ACTIONS"):
+    pages()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("ACTIONS"):
+    go("Anrufe")
+    see("Eingehend · 01713920021 · 4 Min.")
+    number = GLib.Variant("(ss)", ("02214710233", "02214710233"))
+    action("block", number)
+    see("Nummer sperren?")
+    shot("9-block")
+    press("Sperren")
+    see("Nummer gesperrt")
+    go("Telefonbuch")
+    press("Gesperrt")
+    see("Entsperren")
+    shot("10-blocked")
+    press("Entsperren")
+    see("Keine Nummern gesperrt")
+    action("delete-message", GLib.Variant("(uu)", (0, 2)))
+    see("Nachricht löschen?")
+    press("Löschen")
+    go("Anrufbeantworter")
+    gone("Jonas Albrecht")
+    action("dial", GLib.Variant("(ss)", ("03023125014", "Praxis Dr. Lindner")))
+    see("„Mobilteil 1“ klingelt. Nimmst du ab, wählt die Box 03023125014.")
+    shot("11-dial")
+    press("Anrufen")
+    see("Nimm das Telefon ab")
+    go("Anrufe")
+    action("search")
+    time.sleep(0.5)
+    for letter in "vogt":
+        key(ord(letter))
+    gone("Eingehend · 01713920021 · 4 Min.")
+    see("Ausgehend · 04066969118 · 12 Min.")
+    shot("12-search")
+    key(0xFF1B)  # Escape
+    see("Eingehend · 01713920021 · 4 Min.")
+    go("Übersicht")
+    see("Wartet auf Anrufe")
+
+    action("quit")
+    app.wait(5)
+    sys.exit()
+
+go("Geräte")
+press("Aufwecken")
+see("Weckruf an Arbeitszimmer-PC gesendet")
+go("WLAN")
+switch("Gastzugang")
+see("Gastzugang ist an")
+see("QR-Code anzeigen")
+shot("23-guests")
+press("QR-Code")
+see("Beispiel-Heim-2026")
+shot("24-code")
+key(0xFF1B)
+time.sleep(0.5)
+go("Übersicht")
+see("5 verbunden")
+shot("25-overview")
+
+# Without a window
+press("Schließen")
+until(lambda: not texts(), "window still there")
+assert running()
+ok("runs without a window")
+since = len(notes())
+fake.write("03023125014\n")
+note("AddNotification", "ruft an", since)
+note("AddNotification", "03023125014 · auf 4711", since)
+fake.write("take\n\n")
+note("RemoveNotification", "ringing-0", since)
+assert not any("Verpasst" in json.dumps(n) for n in notes()[since:])
+since = len(notes())
+fake.write("anonymous\n\n")
+note("AddNotification", "Unterdrückte Nummer ruft an", since)
+note("AddNotification", "Verpasster Anruf: Unterdrückte Nummer", since)
+
+# A click on the notification
+action("copy-number", GLib.Variant("s", "03023125014"))
+see("Nummer kopiert")
+got = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=5).stdout
+assert got == "03023125014", got
+ok("number is in the clipboard")
+
+# The login survives a restart.
+action("quit")
+app.wait(5)
+home = os.environ["HOME"]
+installed = f"{home}/bin/klingeldraht"
+
+
+def install():
+    os.makedirs(f"{home}/bin", exist_ok=True)
+    subprocess.run(["install", binary, installed], check=True)
+
+
+install()
+app = subprocess.Popen([installed, "--background"])
+until(running, "not started")
+time.sleep(1.5)
+assert not texts(), texts()
+ok("starts in the background")
+since = len(notes())
+fake.write("03023125014\n")
+note("AddNotification", "ruft an", since)
+fake.write("\n")
+
+# Updates: without a window by itself, otherwise when opening one.
+def current():
+    return running() and os.readlink(f"/proc/{app.pid}/exe") == installed
+
+
+assert current()
+install()
+assert not current()
+until(current, "still runs the old program")
+time.sleep(1.5)
+assert not texts(), texts()
+ok("renews itself in the background")
+since = len(notes())
+fake.write("03023125014\n")
+note("AddNotification", "ruft an", since)
+install()
+time.sleep(4)
+assert not current(), "restarted while it rings"
+fake.write("\n")
+note("AddNotification", "Verpasst", since)
+until(current, "still runs the old program after the call")
+time.sleep(1)
+install()
+subprocess.run([installed], check=True)
+see("Letzte Anrufe")
+assert current()
+ok("opens the window as the new program")
+
+# The program moved, from this folder to a package for example.
+press("Schließen")
+action("quit")
+app.wait(5)
+os.remove(installed)
+with open(entry) as f:
+    text = f.read()
+with open(entry, "w") as f:
+    f.write(text.replace(binary, installed))
+app = subprocess.Popen([binary])
+see("Letzte Anrufe")
+until(lambda: f'Exec="{binary}" --background' in open(entry).read(), "still starts the program that is gone")
+ok("starts from its new place with the session")
+
+# Switched off, the process ends with its window.
+preferences()
+switch("Im Hintergrund laufen")
+until(lambda: not os.path.exists(entry), "still starts with the session")
+close("Benachrichtigungen")
+press("Schließen")
+app.wait(5)
+ok("ends with its window")
+
+# Without the login, it starts from the beginning.
+app = subprocess.Popen([binary])
+see("Letzte Anrufe")
+time.sleep(0.5)
+action("forget")
+see("Verbindung zur Box trennen?")
+shot("30-forget")
+press("Trennen")
+see("Mit der Box verbinden")
+see("Der Eintrag auf der Box ist noch da")
+time.sleep(0.5)
+shot("30-removed")
+time.sleep(0.5)
+press("Schließen")
+app.wait(5)
+app = subprocess.Popen([binary])
+see("Mit der Box verbinden")
+app.terminate()
+ok("has forgotten the login")

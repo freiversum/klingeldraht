@@ -1,0 +1,42 @@
+use fake_box::{FakeBox, PASSWORD};
+use tokio::io::{AsyncBufReadExt, BufReader, stdin};
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    // An offset for the ports, so two of them can run side by side.
+    let offset: u16 = std::env::args()
+        .nth(1)
+        .map_or(0, |a| a.parse().expect("a number"));
+    let fake = FakeBox::start_on(
+        49100 + offset,
+        49543 + offset,
+        11012 + offset,
+        15031 + offset,
+        8,
+    )
+    .await?;
+    println!(
+        "Pretend router on 127.0.0.1, HTTP {}, HTTPS {}, call monitor {}",
+        fake.http_port, fake.https_port, fake.monitor_port
+    );
+    println!("Log in as jonas with {PASSWORD}");
+    println!(
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, an empty line to hang up. Ctrl+D ends."
+    );
+    let mut lines = BufReader::new(stdin()).lines();
+    while let Some(line) = lines.next_line().await? {
+        let told = match line.trim() {
+            "" => fake.hang_up(),
+            "fax" => fake.receive_fax(),
+            "join" => {
+                fake.join();
+                0
+            }
+            "take" => fake.take(10),
+            "machine" => fake.take(40),
+            number => fake.ring(number.trim_start_matches("anonymous")),
+        };
+        println!("{told} listening");
+    }
+    Ok(())
+}

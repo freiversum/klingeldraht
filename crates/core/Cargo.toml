@@ -1,0 +1,23 @@
+[package]
+name = "klingeldraht-core"
+description = "Calls, answering machine and home network of a FRITZ!Box, without a user interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tr064 = "0.1.3"
+tokio.workspace = true
+roxmltree.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+socket2 = "0.6"
+thiserror = "2"
+oo7 = { version = "0.6", default-features = false, features = ["tokio", "native_crypto"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+
+[dev-dependencies]
+fake-box.workspace = true

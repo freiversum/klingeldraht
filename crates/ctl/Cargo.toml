@@ -1,0 +1,16 @@
+[package]
+name = "klingeldrahtctl"
+description = "Checks Klingeldraht against a real router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+klingeldraht-core.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+rpassword = "7"
+
+[dev-dependencies]
+fake-box.workspace = true

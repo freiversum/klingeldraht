@@ -1,0 +1,19 @@
+[package]
+name = "fake-box"
+description = "A pretend router with invented data, for tests and screenshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+klingeldraht-fax.workspace = true
+axum = "0.8"
+axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+md-5 = "0.11"
+tokio = { workspace = true, features = ["signal", "io-std"] }
+roxmltree.workspace = true
+chrono.workspace = true
+getrandom.workspace = true

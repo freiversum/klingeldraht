@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Klingeldraht
+Comment=See who is calling your FRITZ!Box
+Comment[de]=Sehen, wer auf der Fritzbox anruft
+Exec=klingeldraht
+Icon=de.linuxundich.Klingeldraht
+Terminal=false
+Categories=GNOME;GTK;Network;Telephony;
+Keywords=Phone;Call;Router;Telefon;Anruf;Fritzbox;
+StartupNotify=true
+X-GNOME-UsesNotifications=true

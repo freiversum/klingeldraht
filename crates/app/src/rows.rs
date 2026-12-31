@@ -1,0 +1,279 @@
+//! Parts that several pages share.
+
+// Builders set `use_markup` last: GTK announces the last property first, and a
+// name with "&" would otherwise count as broken markup and end up in the log.
+
+use adw::prelude::*;
+use chrono::{Local, NaiveDate, NaiveDateTime};
+use gtk::{gio, glib};
+use klingeldraht_core::calls::{Call, Kind, Medium};
+
+use crate::text::{fill, t};
+
+pub fn clear(page: &adw::PreferencesPage, groups: Vec<adw::PreferencesGroup>) {
+    for group in groups {
+        page.remove(&group);
+    }
+}
+
+/// Opens a page in the interface of the router, see [`page_address`].
+pub fn router_button(page: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .label(t("Open Router"))
+        .valign(gtk::Align::Center)
+        .action_name("app.open-router")
+        .action_target(&page.to_variant())
+        .build()
+}
+
+/// The pages are those of FRITZ!OS 8. The login page passes the target on, a
+/// version that does not know it shows its overview instead.
+pub fn page_address(host: &str, page: &str) -> String {
+    format!("http://{host}/?forward=/{page}")
+}
+
+pub fn placeholder(text: &str) -> adw::ActionRow {
+    adw::ActionRow::builder()
+        .title(text)
+        .css_classes(["dim-label"])
+        .build()
+}
+
+pub fn search_button() -> gtk::ToggleButton {
+    gtk::ToggleButton::builder()
+        .icon_name("system-search-symbolic")
+        .tooltip_text(t("Search"))
+        .build()
+}
+
+/// Search field that the button and typing open.
+pub fn search_bar(
+    button: &gtk::ToggleButton,
+    page: &impl IsA<gtk::Widget>,
+) -> (gtk::SearchEntry, gtk::SearchBar) {
+    let entry = gtk::SearchEntry::builder()
+        .placeholder_text(t("Name or number"))
+        .hexpand(true)
+        .build();
+    let bar = gtk::SearchBar::builder()
+        .child(
+            &adw::Clamp::builder()
+                .maximum_size(400)
+                .child(&entry)
+                .build(),
+        )
+        .build();
+    bar.connect_entry(&entry);
+    bar.set_key_capture_widget(Some(page));
+    button
+        .bind_property("active", &bar, "search-mode-enabled")
+        .bidirectional()
+        .build();
+    (entry, bar)
+}
+
+/// Compares names by letters and numbers by digits.
+pub fn matches(needle: &str, name: Option<&str>, number: Option<&str>) -> bool {
+    let needle = needle.trim().to_lowercase();
+    if needle.is_empty() || name.is_some_and(|n| n.to_lowercase().contains(&needle)) {
+        return true;
+    }
+    let digits = |t: &str| t.chars().filter(char::is_ascii_digit).collect::<String>();
+    let wanted = digits(&needle);
+    // "+49 171" is the same as "0171" to a person.
+    let wanted = match needle.strip_prefix("+49") {
+        Some(rest) => digits(rest),
+        None => wanted,
+    };
+    !wanted.is_empty()
+        && !needle.contains(char::is_alphabetic)
+        && number.is_some_and(|n| digits(n).contains(&wanted))
+}
+
+/// Phone book and id, for the actions with contacts.
+pub type Place = (u32, u32);
+
+pub fn contact_menu(place: Place) -> gio::Menu {
+    let menu = gio::Menu::new();
+    let target = place.to_variant();
+    menu.append_item(&item(&t("Edit…"), "app.edit-contact", &target));
+    menu.append_item(&item(&t("Delete…"), "app.delete-contact", &target));
+    menu
+}
+
+/// Call back, and a menu with the rest.
+pub fn add_number_actions(
+    row: &impl IsA<adw::ActionRow>,
+    number: &str,
+    name: Option<&str>,
+    contact: Option<Place>,
+) {
+    let target = (number, name.unwrap_or(number)).to_variant();
+    row.add_suffix(
+        &gtk::Button::builder()
+            .icon_name("call-start-symbolic")
+            .tooltip_text(t("Call"))
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .action_name("app.dial")
+            .action_target(&target)
+            .build(),
+    );
+    let menu = gio::Menu::new();
+    menu.append_item(&item(
+        &t("Copy Number"),
+        "app.copy-number",
+        &number.to_variant(),
+    ));
+    if name.is_none() {
+        menu.append_item(&item(
+            &t("Add to Phone Book…"),
+            "app.add-contact",
+            &number.to_variant(),
+        ));
+    }
+    menu.append_item(&item(&t("Block Number…"), "app.block", &target));
+    if let Some(place) = contact {
+        menu.append_section(None, &contact_menu(place));
+    }
+    row.add_suffix(&menu_button(&menu));
+}
+
+pub fn item(label: &str, action: &str, target: &glib::Variant) -> gio::MenuItem {
+    let item = gio::MenuItem::new(Some(label), None);
+    item.set_action_and_target_value(Some(action), Some(target));
+    item
+}
+
+pub fn menu_button(menu: &gio::Menu) -> gtk::MenuButton {
+    gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(t("More"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .menu_model(menu)
+        .build()
+}
+
+/// A name and a value that can be copied.
+pub fn property(name: &str, value: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(name)
+        .subtitle(value)
+        .subtitle_selectable(true)
+        .css_classes(["property"])
+        .use_markup(false)
+        .build();
+    row.add_suffix(
+        &gtk::Button::builder()
+            .icon_name("edit-copy-symbolic")
+            .tooltip_text(t("Copy"))
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .action_name("app.copy-text")
+            .action_target(&value.to_variant())
+            .build(),
+    );
+    row
+}
+
+pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
+    let (icon, kind) = match (call.kind, call.medium) {
+        (Kind::Missed, _) => ("call-missed-symbolic", t("Missed")),
+        (Kind::Rejected, _) => ("call-stop-symbolic", t("Rejected")),
+        (Kind::Outgoing | Kind::ActiveOutgoing, _) => ("call-outgoing-symbolic", t("Outgoing")),
+        (_, Medium::AnsweringMachine) => ("call-missed-symbolic", t("Answering machine")),
+        _ => ("call-incoming-symbolic", t("Incoming")),
+    };
+    let title = call
+        .name
+        .clone()
+        .or_else(|| call.number.clone())
+        .unwrap_or_else(|| t("Withheld number"));
+    let mut details = vec![kind];
+    if call.name.is_some() {
+        details.extend(call.number.clone());
+    }
+    if call.minutes > 0 && call.medium == Medium::Voice {
+        details.push(fill(&t("{} min"), &call.minutes.to_string()));
+    }
+    details.extend(call.date.map(|d| {
+        if with_day {
+            when(d)
+        } else {
+            d.format("%H:%M").to_string()
+        }
+    }));
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(join(&details))
+        .use_markup(false)
+        .build();
+    row.add_prefix(&gtk::Image::from_icon_name(icon));
+    if let Some(number) = &call.number {
+        add_number_actions(&row, number, call.name.as_deref(), None);
+    }
+    row
+}
+
+/// Narrow windows wrap the line, but never in front of a dot or inside a part.
+pub fn join(details: &[String]) -> String {
+    details
+        .iter()
+        .map(|d| d.replace(' ', "\u{a0}"))
+        .collect::<Vec<_>>()
+        .join("\u{a0}· ")
+}
+
+pub fn day(date: NaiveDate) -> String {
+    match (Local::now().date_naive() - date).num_days() {
+        0 => t("Today"),
+        1 => t("Yesterday"),
+        _ => {
+            use chrono::Datelike;
+            glib::DateTime::from_local(
+                date.year(),
+                date.month() as i32,
+                date.day() as i32,
+                0,
+                0,
+                0.0,
+            )
+            .and_then(|d| d.format("%x"))
+            .map_or_else(|_| date.to_string(), Into::into)
+        }
+    }
+}
+
+pub fn when(date: NaiveDateTime) -> String {
+    let time = date.format("%H:%M").to_string();
+    if date.date() == Local::now().date_naive() {
+        time
+    } else {
+        format!("{}, {time}", day(date.date()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches;
+
+    #[test]
+    fn pages_of_the_router() {
+        assert_eq!(
+            super::page_address("fritz.box", "users/apps"),
+            "http://fritz.box/?forward=/users/apps"
+        );
+    }
+
+    #[test]
+    fn search() {
+        let (name, number) = (Some("Praxis Dr. Lindner"), Some("030 23125-014"));
+        for hit in ["", " lind", "23125014", "+49 30 23125", "030/231"] {
+            assert!(matches(hit, name, number), "{hit}");
+        }
+        for miss in ["vogt", "0171", "praxis 030", "-"] {
+            assert!(!matches(miss, name, number), "{miss}");
+        }
+    }
+}

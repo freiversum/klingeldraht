@@ -1,0 +1,977 @@
+//! A pretend router: TR-064 over HTTP and HTTPS with Digest login, the
+//! general UPnP service, and the call monitor.
+//!
+//! Users are `jonas` with all rights and `gast` with none. The password of
+//! both is [`PASSWORD`].
+
+pub mod capi;
+mod config;
+mod data;
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{OriginalUri, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use md5::{Digest, Md5};
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+use tokio::sync::broadcast;
+
+pub use config::{Config, Forwarding};
+
+pub const PASSWORD: &str = "Beispiel-1";
+const REALM: &str = "F!Box SOAP-Auth";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    pub config: bool,
+    pub app: bool,
+    pub phone: bool,
+}
+
+#[derive(Debug, Clone)]
+struct User {
+    password: String,
+    rights: Rights,
+    /// The id of the app, if this is an app login.
+    app: Option<String>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    users: Mutex<HashMap<String, User>>,
+    nonce: String,
+    sid: String,
+    ports: Mutex<(u16, u16)>,
+    calls: broadcast::Sender<String>,
+    /// Wrong passwords so far.
+    rejected: Mutex<u32>,
+    registrations: Mutex<Vec<HashMap<String, String>>>,
+    second_factor: Mutex<bool>,
+    /// Index and whether it is new.
+    messages: Mutex<Vec<(u32, bool)>>,
+    /// Id, name and number.
+    contacts: Mutex<Vec<data::Entry>>,
+    blocked: Mutex<Vec<(u32, String, String)>>,
+    dialled: Mutex<Vec<String>>,
+    guest_network: Mutex<bool>,
+    config: Mutex<Config>,
+    woken: Mutex<Vec<String>>,
+    polls: Mutex<usize>,
+    faxes: Mutex<Vec<capi::Fax>>,
+    new_fax: Mutex<bool>,
+    /// The caller while it rings and nobody has taken it.
+    ringing: Mutex<Option<String>>,
+    /// A phone that was never there before is in the home network.
+    joined: Mutex<bool>,
+    /// Callers nobody answered, oldest first.
+    missed: Mutex<Vec<String>>,
+    /// Added to each piece of sound of a fax.
+    pace: std::time::Duration,
+}
+
+type Shared = Arc<Inner>;
+
+/// A running router. It stops when dropped.
+#[derive(Debug)]
+pub struct FakeBox {
+    pub http_port: u16,
+    pub https_port: u16,
+    pub monitor_port: u16,
+    pub capi_port: u16,
+    state: Shared,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for FakeBox {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+impl FakeBox {
+    /// Starts on free ports of the loopback interface.
+    pub async fn start() -> std::io::Result<Self> {
+        Self::start_on(0, 0, 0, 0, 0).await
+    }
+
+    /// `pace` is a delay in milliseconds, to have time for looking at a fax
+    /// while it is sent.
+    pub async fn start_on(
+        http: u16,
+        https: u16,
+        monitor: u16,
+        capi: u16,
+        pace: u64,
+    ) -> std::io::Result<Self> {
+        let all = Rights {
+            config: true,
+            app: true,
+            phone: true,
+        };
+        let none = Rights {
+            config: false,
+            app: false,
+            phone: false,
+        };
+        let user = |rights| User {
+            password: PASSWORD.into(),
+            rights,
+            app: None,
+        };
+        let state = Arc::new(Inner {
+            users: Mutex::new([("jonas".into(), user(all)), ("gast".into(), user(none))].into()),
+            nonce: random(),
+            sid: random(),
+            ports: Mutex::new((0, 0)),
+            calls: broadcast::channel(16).0,
+            rejected: Mutex::new(0),
+            registrations: Mutex::default(),
+            second_factor: Mutex::new(false),
+            messages: Mutex::new(data::MESSAGES.to_vec()),
+            contacts: Mutex::new(data::contacts()),
+            blocked: Mutex::default(),
+            dialled: Mutex::default(),
+            guest_network: Mutex::default(),
+            config: Mutex::default(),
+            woken: Mutex::default(),
+            polls: Mutex::default(),
+            faxes: Mutex::default(),
+            new_fax: Mutex::default(),
+            ringing: Mutex::default(),
+            joined: Mutex::default(),
+            missed: Mutex::default(),
+            pace: std::time::Duration::from_millis(pace),
+        });
+        let app = Router::new()
+            .route("/tr64desc.xml", get(description))
+            .route("/igddesc.xml", get(igd_description))
+            .route("/upnp/control/{service}", post(control))
+            .route("/igdupnp/control/{service}", post(igd_control))
+            .route("/config.export", get(backup))
+            .route("/{list}", get(list))
+            .with_state(state.clone());
+
+        let bind =
+            |port| std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+        let (http, https) = (bind(http)?, bind(https)?);
+        http.set_nonblocking(true)?;
+        https.set_nonblocking(true)?;
+        let monitor = TcpListener::bind((Ipv4Addr::LOCALHOST, monitor)).await?;
+        let capi = TcpListener::bind((Ipv4Addr::LOCALHOST, capi)).await?;
+        let capi_port = capi.local_addr()?.port();
+        let ports = (http.local_addr()?.port(), https.local_addr()?.port());
+        let monitor_port = monitor.local_addr()?.port();
+        *state.ports.lock().unwrap() = ports;
+
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let cert = rcgen::generate_simple_self_signed(vec!["fritz.box".into()])
+            .map_err(std::io::Error::other)?;
+        let tls = axum_server::tls_rustls::RustlsConfig::from_der(
+            vec![cert.cert.der().to_vec()],
+            cert.signing_key.serialize_der(),
+        )
+        .await?;
+
+        let plain = axum_server::from_tcp(http)?.serve(app.clone().into_make_service());
+        let secure = axum_server::from_tcp_rustls(https, tls)?.serve(app.into_make_service());
+        let tasks = vec![
+            tokio::spawn(async move { drop(plain.await) }),
+            tokio::spawn(async move { drop(secure.await) }),
+            tokio::spawn(serve_monitor(monitor, state.clone())),
+            tokio::spawn(capi::serve(capi, state.clone())),
+        ];
+        Ok(Self {
+            http_port: ports.0,
+            https_port: ports.1,
+            monitor_port,
+            capi_port,
+            state,
+            tasks,
+        })
+    }
+
+    /// Lets the phone ring. Returns how many listeners were told.
+    pub fn ring(&self, caller: &str) -> usize {
+        *self.state.ringing.lock().unwrap() = Some(caller.to_owned());
+        self.monitor_line("RING", &format!("0;{caller};4711;SIP0;"))
+    }
+
+    /// Someone takes the call; 40 is the answering machine.
+    pub fn take(&self, extension: u32) -> usize {
+        self.state.ringing.lock().unwrap().take();
+        self.monitor_line("CONNECT", &format!("0;{extension};03023125014;"))
+    }
+
+    /// A fax comes in and is kept. As with the real one, the call monitor
+    /// tells of no one who takes it and of an early end, and the list has it
+    /// only when it is through.
+    pub fn receive_fax(&self) -> usize {
+        self.ring("04066969118");
+        self.state.ringing.lock().unwrap().take();
+        let state = self.state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            *state.new_fax.lock().unwrap() = true;
+        });
+        self.hang_up()
+    }
+
+    /// The fax is there, without a call before.
+    pub fn store_fax(&self) {
+        *self.state.new_fax.lock().unwrap() = true;
+    }
+
+    /// A new device joins the home network.
+    pub fn join(&self) {
+        *self.state.joined.lock().unwrap() = true;
+    }
+
+    pub fn hang_up(&self) -> usize {
+        if let Some(caller) = self.state.ringing.lock().unwrap().take() {
+            self.state.missed.lock().unwrap().push(caller);
+        }
+        self.monitor_line("DISCONNECT", "0;0;")
+    }
+
+    fn monitor_line(&self, kind: &str, rest: &str) -> usize {
+        let now = chrono::Local::now().format("%d.%m.%y %H:%M:%S");
+        self.state
+            .calls
+            .send(format!("{now};{kind};{rest}\r\n"))
+            .unwrap_or(0)
+    }
+
+    pub fn rejected_logins(&self) -> u32 {
+        *self.state.rejected.lock().unwrap()
+    }
+
+    /// The arguments of every `RegisterApp` so far.
+    pub fn registrations(&self) -> Vec<HashMap<String, String>> {
+        self.state.registrations.lock().unwrap().clone()
+    }
+
+    pub fn app_logins(&self) -> usize {
+        self.state
+            .users
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|u| u.app.is_some())
+            .count()
+    }
+
+    /// The faxes that came in over CAPI.
+    pub fn faxes(&self) -> Vec<capi::Fax> {
+        self.state.faxes.lock().unwrap().clone()
+    }
+
+    pub fn config(&self) -> Config {
+        self.state.config.lock().unwrap().clone()
+    }
+
+    pub fn guest_network(&self) -> bool {
+        *self.state.guest_network.lock().unwrap()
+    }
+
+    pub fn woken(&self) -> Vec<String> {
+        self.state.woken.lock().unwrap().clone()
+    }
+
+    pub fn dialled(&self) -> Vec<String> {
+        self.state.dialled.lock().unwrap().clone()
+    }
+
+    /// Asks for confirmation before an app may register.
+    pub fn require_second_factor(&self) {
+        *self.state.second_factor.lock().unwrap() = true;
+    }
+}
+
+fn random() -> String {
+    let mut bytes = [0; 8];
+    getrandom::fill(&mut bytes).expect("the system has a random source");
+    hex(&bytes)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn md5(text: &str) -> String {
+    hex(&Md5::digest(text.as_bytes()))
+}
+
+async fn serve_monitor(listener: TcpListener, state: Shared) {
+    while let Ok((mut stream, _)) = listener.accept().await {
+        let mut calls = state.calls.subscribe();
+        tokio::spawn(async move {
+            while let Ok(line) = calls.recv().await {
+                if stream.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+}
+
+// (service, id, version suffix, control path)
+const SERVICES: [(&str, &str, &str); 13] = [
+    ("X_AVM-DE_HostFilter", "X_AVM-DE_HostFilter", "x_hostfilter"),
+    ("DeviceInfo", "DeviceInfo", "deviceinfo"),
+    (
+        "LANConfigSecurity",
+        "LANConfigSecurity",
+        "lanconfigsecurity",
+    ),
+    ("Hosts", "LanDeviceHosts", "hosts"),
+    ("X_VoIP", "X_VoIP", "x_voip"),
+    ("X_AVM-DE_OnTel", "X_AVM-DE_OnTel", "x_contact"),
+    ("X_AVM-DE_TAM", "X_AVM-DE_TAM", "x_tam"),
+    ("DeviceConfig", "DeviceConfig", "deviceconfig"),
+    ("UserInterface", "UserInterface", "userif"),
+    ("Time", "Time", "time"),
+    ("LANHostConfigManagement", "LANHCfgMgm", "lanhostconfigmgm"),
+    ("WANIPConnection", "WANIPConnection", "wanipconnection1"),
+    ("X_AVM-DE_Storage", "X_AVM-DE_Storage", "x_storage"),
+];
+
+fn describe(services: &str) -> Response {
+    xml(format!(
+        "<?xml version=\"1.0\"?><root xmlns=\"urn:dslforum-org:device-1-0\"><device>\
+         <deviceType>urn:dslforum-org:device:InternetGatewayDevice:1</deviceType>\
+         <friendlyName>Attrappe</friendlyName><modelName>FRITZ!Box 0000 (Attrappe)</modelName>\
+         <serviceList>{services}</serviceList></device></root>"
+    ))
+}
+
+fn service(kind: &str, id: &str, control: &str) -> String {
+    format!(
+        "<service><serviceType>{kind}:1</serviceType><serviceId>{id}</serviceId>\
+         <controlURL>{control}</controlURL><SCPDURL>/scpd.xml</SCPDURL></service>"
+    )
+}
+
+async fn description() -> Response {
+    let mut services: String = SERVICES
+        .iter()
+        .map(|(name, id, path)| {
+            // The id of Hosts differs from its type on the real router, too.
+            let last = if *name == "Hosts" { "Hosts" } else { name };
+            service(
+                &format!("urn:dslforum-org:service:{name}"),
+                &format!("urn:{id}-com:serviceId:{last}1"),
+                &format!("/upnp/control/{path}"),
+            )
+        })
+        .collect();
+    for i in 1..=3 {
+        services += &service(
+            "urn:dslforum-org:service:WLANConfiguration",
+            &format!("urn:WLANConfiguration-com:serviceId:WLANConfiguration{i}"),
+            &format!("/upnp/control/wlanconfig{i}"),
+        )
+        .replace(":1</serviceType>", &format!(":{i}</serviceType>"));
+    }
+    services += &service(
+        "urn:dslforum-org:service:X_AVM-DE_WANFiber",
+        "urn:X_AVM-DE_WANFiber-com:serviceId:X_AVM-DE_WANFiber1",
+        "/upnp/control/x_wanfiber",
+    );
+    services += &service(
+        "urn:dslforum-org:service:X_AVM-DE_AppSetup",
+        "urn:X_AVM-DE_AppSetup-com:serviceId:X_AVM-DE_AppSetup1",
+        "/upnp/control/x_appsetup",
+    );
+    describe(&services)
+}
+
+async fn igd_description() -> Response {
+    describe(
+        &[
+            ("WANCommonInterfaceConfig", "WANCommonIFC1"),
+            ("WANIPConnection", "WANIPConn1"),
+        ]
+        .map(|(name, path)| {
+            service(
+                &format!("urn:schemas-upnp-org:service:{name}"),
+                &format!("urn:upnp-org:serviceId:{path}"),
+                &format!("/igdupnp/control/{path}"),
+            )
+        })
+        .concat(),
+    )
+}
+
+fn xml(body: String) -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/xml; charset=\"utf-8\"")],
+        body,
+    )
+        .into_response()
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn answer(kind: &str, action: &str, values: &[(&str, &str)]) -> Response {
+    let values: String = values
+        .iter()
+        .map(|(n, v)| format!("<{n}>{}</{n}>", escape(v)))
+        .collect();
+    xml(format!(
+        "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" \
+         s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>\
+         <u:{action}Response xmlns:u=\"{kind}\">{values}</u:{action}Response></s:Body></s:Envelope>"
+    ))
+}
+
+fn fault(code: u16) -> Response {
+    let body = format!(
+        "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><s:Fault>\
+         <faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>\
+         <UPnPError xmlns=\"urn:dslforum-org:control-1-0\"><errorCode>{code}</errorCode>\
+         <errorDescription>Error</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
+    );
+    (StatusCode::INTERNAL_SERVER_ERROR, xml(body)).into_response()
+}
+
+/// Splits `Digest a="b", c=d`.
+fn digest_fields(header: &str) -> HashMap<String, String> {
+    let mut fields = HashMap::new();
+    let mut rest = header.trim_start_matches("Digest").trim_start();
+    while let Some((name, after)) = rest.split_once('=') {
+        let (value, after) = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => after.split_once(',').map_or((after, ""), |(v, a)| (v, a)),
+        };
+        fields.insert(name.trim().to_owned(), value.trim().to_owned());
+        rest = after.trim_start_matches([',', ' ']);
+    }
+    fields
+}
+
+/// The user of the request, or `None` if it has to log in first.
+fn authenticate(
+    state: &Inner,
+    method: &Method,
+    uri: &str,
+    headers: &HeaderMap,
+) -> Option<(String, User)> {
+    let fields = digest_fields(headers.get(header::AUTHORIZATION)?.to_str().ok()?);
+    let field = |name: &str| fields.get(name).cloned().unwrap_or_default();
+    let name = field("username");
+    let user = state.users.lock().unwrap().get(&name).cloned();
+    let expected = user.as_ref().map(|user| {
+        let a1 = md5(&format!("{name}:{REALM}:{}", user.password));
+        let a2 = md5(&format!("{method}:{uri}"));
+        md5(&format!(
+            "{a1}:{}:{}:{}:{}:{a2}",
+            state.nonce,
+            field("nc"),
+            field("cnonce"),
+            field("qop")
+        ))
+    });
+    if field("nonce") == state.nonce && field("uri") == uri && expected == Some(field("response")) {
+        return Some((name, user?));
+    }
+    *state.rejected.lock().unwrap() += 1;
+    None
+}
+
+fn unauthorized(state: &Inner) -> Response {
+    let challenge = format!(
+        "Digest realm=\"{REALM}\", nonce=\"{}\", algorithm=MD5, qop=\"auth\"",
+        state.nonce
+    );
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, challenge)],
+    )
+        .into_response()
+}
+
+/// Service type, action and arguments of a call.
+fn parse_call(
+    headers: &HeaderMap,
+    body: &str,
+) -> Option<(String, String, HashMap<String, String>)> {
+    let action = headers.get("SOAPAction")?.to_str().ok()?.trim_matches('"');
+    let (kind, action) = action.split_once('#')?;
+    let document = roxmltree::Document::parse(body).ok()?;
+    let call = document
+        .descendants()
+        .find(|n| n.has_tag_name((kind, action)))?;
+    let arguments = call
+        .children()
+        .filter(roxmltree::Node::is_element)
+        .map(|n| {
+            (
+                n.tag_name().name().to_owned(),
+                n.text().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    Some((kind.to_owned(), action.to_owned(), arguments))
+}
+
+async fn control(
+    State(state): State<Shared>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let body = String::from_utf8_lossy(&body);
+    let Some((kind, action, arguments)) = parse_call(&headers, &body) else {
+        return fault(402);
+    };
+    let reply = |values: &[(&str, &str)]| answer(&kind, &action, values);
+    let argument = |name: &str| arguments.get(name).map(String::as_str).unwrap_or_default();
+
+    // Without a login.
+    match action.as_str() {
+        "GetSecurityPort" => {
+            let port = state.ports.lock().unwrap().1.to_string();
+            return reply(&[("NewSecurityPort", &port)]);
+        }
+        "X_AVM-DE_GetUserList" => {
+            return reply(&[(
+                "NewX_AVM-DE_UserList",
+                "<List><Username last_user=\"1\">jonas</Username><Username last_user=\"0\">gast</Username></List>",
+            )]);
+        }
+        _ => {}
+    }
+
+    let Some((name, user)) = authenticate(&state, &Method::POST, uri.path(), &headers) else {
+        return unauthorized(&state);
+    };
+    let Rights { config, app, phone } = user.rights;
+    let allowed = match action.as_str() {
+        "X_AVM-DE_GetCurrentUser" => true,
+        "X_AVM-DE_GetHostListPath" | "X_AVM-DE_GetMeshListPath" => app || phone,
+        _ if config::for_apps(&action) || kind.contains("HostFilter") => app,
+        "SetSSID" => config,
+        _ if config::is_system(&kind) => config,
+        "GetInfo" if kind.contains("X_AVM-DE_TAM") => phone,
+        _ if kind.contains(":WLANConfiguration:") || kind.contains("WANFiber") => {
+            app || phone && action == "GetInfo"
+        }
+        // App logins only have the restricted configuration right.
+        "GetInfo" | "X_AVM-DE_WakeOnLANByMACAddress" => config,
+        // An app cannot register further apps.
+        "RegisterApp" => user.app.is_none() && (config || phone),
+        _ => phone,
+    };
+    if !allowed {
+        return fault(606);
+    }
+    let link = |list: &str, query: &str| {
+        // The real router names itself by address and plain port.
+        let port = state.ports.lock().unwrap().0;
+        format!(
+            "http://127.0.0.1:{port}/{list}.lua?sid={}{query}",
+            state.sid
+        )
+    };
+    let https = state.ports.lock().unwrap().1;
+    let owned = |name: &str| argument(name).to_owned();
+    if let Some(result) = config::answer(
+        &mut state.config.lock().unwrap(),
+        &kind,
+        &action,
+        &owned,
+        https,
+    ) {
+        return match result {
+            Err(code) => fault(code),
+            Ok(values) => {
+                let values: Vec<_> = values.iter().map(|(n, v)| (*n, v.as_str())).collect();
+                reply(&values)
+            }
+        };
+    }
+    let settings = state.config.lock().unwrap().clone();
+    if let Some((_, index)) = kind.split_once(":WLANConfiguration:") {
+        let guest = index == "3";
+        let on = settings.wifi && (!guest || *state.guest_network.lock().unwrap());
+        return match action.as_str() {
+            "GetInfo" => reply(&[
+                ("NewEnable", if on { "1" } else { "0" }),
+                ("NewStatus", if on { "Up" } else { "Disabled" }),
+                (
+                    "NewSSID",
+                    if guest {
+                        &settings.guest_name
+                    } else {
+                        "Heimathafen"
+                    },
+                ),
+                ("NewBeaconType", "11iandWPA3"),
+                (
+                    "NewX_AVM-DE_WLANGlobalEnable",
+                    if settings.wifi { "1" } else { "0" },
+                ),
+                ("NewChannel", if index == "2" { "36" } else { "6" }),
+                (
+                    "NewX_AVM-DE_FrequencyBand",
+                    if index == "2" { "5000" } else { "2400" },
+                ),
+            ]),
+            "X_AVM-DE_GetWLANExtInfo" => {
+                reply(&[("NewX_AVM-DE_APType", if guest { "guest" } else { "normal" })])
+            }
+            "X_AVM-DE_GetWLANDeviceListPath" => reply(&[(
+                "NewX_AVM-DE_WLANDeviceListPath",
+                &format!("/wlandevicelist.lua?sid={}", state.sid),
+            )]),
+            "GetSecurityKeys" => reply(&[(
+                "NewKeyPassphrase",
+                if guest {
+                    &settings.guest_password
+                } else {
+                    "Beispiel-Heim-2026"
+                },
+            )]),
+            "SetEnable" if guest => {
+                *state.guest_network.lock().unwrap() = argument("NewEnable") == "1";
+                reply(&[])
+            }
+            _ => fault(401),
+        };
+    }
+    if kind.contains("WANFiber") {
+        return reply(&[
+            ("NewOpticalSignalLevel", "-18420"),
+            ("NewTransmitOpticalLevel", "2310"),
+        ]);
+    }
+    match action.as_str() {
+        "GetInfo" => reply(&[
+            ("NewModelName", "FRITZ!Box 0000 (Attrappe)"),
+            ("NewSoftwareVersion", "000.08.54"),
+        ]),
+        "X_AVM-DE_GetCurrentUser" => reply(&[
+            ("NewX_AVM-DE_CurrentUsername", &name),
+            (
+                "NewX_AVM-DE_CurrentUserRights",
+                if config {
+                    "<rights>all</rights>"
+                } else {
+                    "<rights>app</rights>"
+                },
+            ),
+        ]),
+        "GetCallList" => reply(&[("NewCallListURL", &link("calllist", ""))]),
+        "GetPhonebookList" => reply(&[("NewPhonebookList", "0,1")]),
+        "GetPhonebook" => {
+            let id = argument("NewPhonebookID");
+            if data::phonebook(&state.contacts.lock().unwrap(), id).is_none() {
+                return fault(713);
+            }
+            reply(&[
+                ("NewPhonebookName", "Telefonbuch"),
+                ("NewPhonebookExtraID", ""),
+                (
+                    "NewPhonebookURL",
+                    &link("phonebook", &format!("&pbid={id}")),
+                ),
+            ])
+        }
+        "X_AVM-DE_GetVoIPCommonCountryCode" => {
+            reply(&[("NewX_AVM-DE_LKZ", "49"), ("NewX_AVM-DE_LKZPrefix", "00")])
+        }
+        "X_AVM-DE_GetVoIPCommonAreaCode" => {
+            reply(&[("NewX_AVM-DE_OKZ", "30"), ("NewX_AVM-DE_OKZPrefix", "0")])
+        }
+        "X_AVM-DE_GetNumbers" => reply(&[(
+            "NewNumberList",
+            "<List><Item><Number>4711</Number><Type>eVoIP</Type><Index>0</Index><Name>Internet</Name></Item>\
+             <Item><Number>4712</Number><Type>eVoIP</Type><Index>1</Index><Name>Fax</Name></Item></List>",
+        )]),
+        "GetList" => reply(&[(
+            "NewTAMList",
+            &if settings.machine {
+                data::MACHINES.to_owned()
+            } else {
+                data::MACHINES.replacen("<Enable>1", "<Enable>0", 1)
+            },
+        )]),
+        "GetMessageList" if argument("NewIndex") == "0" => {
+            reply(&[("NewURL", &link("tamcalllist", ""))])
+        }
+        "GetMessageList" => fault(713),
+        "MarkMessage" | "DeleteMessage" => {
+            let mut messages = state.messages.lock().unwrap();
+            let index: Option<u32> = argument("NewMessageIndex").parse().ok();
+            let Some(at) = messages.iter().position(|(i, _)| Some(*i) == index) else {
+                return fault(713);
+            };
+            if action == "DeleteMessage" {
+                messages.remove(at);
+            } else {
+                messages[at].1 = argument("NewMarkedAsRead") == "0";
+            }
+            reply(&[])
+        }
+        "X_AVM-DE_DialGetConfig" => reply(&[("NewX_AVM-DE_PhoneName", "Mobilteil 1")]),
+        "X_AVM-DE_DialNumber" => {
+            let number = argument("NewX_AVM-DE_PhoneNumber").to_owned();
+            state.dialled.lock().unwrap().push(number);
+            reply(&[])
+        }
+        "GetPhonebookEntryUID" => {
+            let place = (
+                argument("NewPhonebookID").parse(),
+                argument("NewPhonebookEntryUniqueID").parse(),
+            );
+            let contacts = state.contacts.lock().unwrap();
+            match contacts
+                .iter()
+                .find(|c| (Ok(c.0), Ok(c.1)) == (place.0.clone(), place.1.clone()))
+            {
+                Some((_, _, entry)) => reply(&[("NewPhonebookEntryData", entry)]),
+                None => fault(713),
+            }
+        }
+        "SetPhonebookEntryUID" => {
+            let Ok(book) = argument("NewPhonebookID").parse() else {
+                return fault(402);
+            };
+            let Some(entry) = argument("NewPhonebookEntryData")
+                .find("<contact>")
+                .map(|at| argument("NewPhonebookEntryData")[at..].to_owned())
+                .filter(|e| roxmltree::Document::parse(e).is_ok())
+            else {
+                return fault(402);
+            };
+            let known = entry
+                .split_once("<uniqueid>")
+                .and_then(|(_, rest)| rest.split_once('<'))
+                .and_then(|(id, _)| id.parse::<u32>().ok());
+            let mut contacts = state.contacts.lock().unwrap();
+            let id = known.unwrap_or_else(|| contacts.iter().map(|c| c.1).max().unwrap_or(0) + 1);
+            let entry = if known.is_some() {
+                entry
+            } else {
+                entry.replace(
+                    "</contact>",
+                    &format!("<uniqueid>{id}</uniqueid></contact>"),
+                )
+            };
+            contacts.retain(|c| c.1 != id);
+            contacts.push((book, id, entry));
+            reply(&[("NewPhonebookEntryUniqueID", &id.to_string())])
+        }
+        "DeletePhonebookEntryUID" => {
+            let id = argument("NewPhonebookEntryUniqueID").parse().ok();
+            state.contacts.lock().unwrap().retain(|c| Some(c.1) != id);
+            reply(&[])
+        }
+        "GetCallBarringList" => reply(&[("NewPhonebookURL", &link("phonebook", "&pbid=258"))]),
+        "SetCallBarringEntry" => {
+            let entry = argument("NewPhonebookEntryData");
+            let Ok(entry) = roxmltree::Document::parse(entry) else {
+                return fault(402);
+            };
+            let text = |tag: &str| {
+                entry
+                    .descendants()
+                    .find(|n| n.has_tag_name(tag))
+                    .and_then(|n| n.text())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let mut blocked = state.blocked.lock().unwrap();
+            let id = blocked.iter().map(|b| b.0).max().unwrap_or(0) + 1;
+            blocked.push((id, text("realName"), text("number")));
+            reply(&[("NewPhonebookEntryUniqueID", &id.to_string())])
+        }
+        "DeleteCallBarringEntryUID" => {
+            let id = argument("NewPhonebookEntryUniqueID").parse().ok();
+            state.blocked.lock().unwrap().retain(|b| Some(b.0) != id);
+            reply(&[])
+        }
+        // This one comes without a host.
+        "X_AVM-DE_GetHostListPath" => reply(&[(
+            "NewX_AVM-DE_HostListPath",
+            &format!("/devicehostlist.lua?sid={}", state.sid),
+        )]),
+        "X_AVM-DE_GetMeshListPath" => reply(&[(
+            "NewX_AVM-DE_MeshListPath",
+            &format!("/meshlist.lua?sid={}", state.sid),
+        )]),
+        "X_AVM-DE_WakeOnLANByMACAddress" => {
+            let mac = argument("NewMACAddress").to_owned();
+            state.woken.lock().unwrap().push(mac);
+            reply(&[])
+        }
+        "RegisterApp" => {
+            if *state.second_factor.lock().unwrap() {
+                return fault(866);
+            }
+            let (username, password) = (argument("NewAppUsername"), argument("NewAppPassword"));
+            if !(1..=32).contains(&username.len())
+                || !username.starts_with(|c: char| c.is_ascii_alphabetic())
+            {
+                return fault(830);
+            }
+            if !(8..=32).contains(&password.len()) {
+                return fault(832);
+            }
+            let id = argument("NewAppId");
+            let mut users = state.users.lock().unwrap();
+            if users.keys().any(|u| u.eq_ignore_ascii_case(username)) {
+                return fault(831);
+            }
+            users.retain(|_, u| u.app.as_deref() != Some(id));
+            let granted = |name| matches!(argument(name), "RO" | "RW");
+            users.insert(
+                username.to_owned(),
+                User {
+                    password: password.to_owned(),
+                    rights: Rights {
+                        config: false,
+                        app: app && granted("NewAppRight"),
+                        phone: phone && granted("NewPhoneRight"),
+                    },
+                    app: Some(id.to_owned()),
+                },
+            );
+            state.registrations.lock().unwrap().push(arguments.clone());
+            reply(&[])
+        }
+        _ => fault(401),
+    }
+}
+
+async fn igd_control(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some((kind, action, _)) = parse_call(&headers, &String::from_utf8_lossy(&body)) else {
+        return fault(402);
+    };
+    match action.as_str() {
+        "GetStatusInfo" => answer(
+            &kind,
+            &action,
+            &[
+                ("NewConnectionStatus", "Connected"),
+                ("NewLastConnectionError", "ERROR_NONE"),
+                ("NewUptime", "1051200"),
+            ],
+        ),
+        "GetAddonInfos" => answer(
+            &kind,
+            &action,
+            &[
+                ("NewByteSendRate", &data::rate(&state.polls, 762_500, 5)),
+                (
+                    "NewByteReceiveRate",
+                    &data::rate(&state.polls, 10_525_000, 0),
+                ),
+            ],
+        ),
+        "GetCommonLinkProperties" => answer(
+            &kind,
+            &action,
+            &[
+                ("NewWANAccessType", "X_AVM-DE_Fiber"),
+                ("NewLayer1UpstreamMaxBitRate", "500000000"),
+                ("NewLayer1DownstreamMaxBitRate", "1000000000"),
+                ("NewPhysicalLinkStatus", "Up"),
+            ],
+        ),
+        "GetExternalIPAddress" => {
+            answer(&kind, &action, &[("NewExternalIPAddress", "203.0.113.42")])
+        }
+        "X_AVM_DE_GetExternalIPv6Address" => answer(
+            &kind,
+            &action,
+            &[
+                ("NewExternalIPv6Address", "2001:db8:42:1::1"),
+                ("NewPrefixLength", "64"),
+            ],
+        ),
+        "X_AVM_DE_GetIPv6Prefix" => answer(
+            &kind,
+            &action,
+            &[
+                ("NewIPv6Prefix", "2001:db8:42:100::"),
+                ("NewPrefixLength", "56"),
+            ],
+        ),
+        _ => fault(401),
+    }
+}
+
+/// The lists, protected by the session id in the link.
+async fn list(State(state): State<Shared>, OriginalUri(uri): OriginalUri) -> Response {
+    let query: HashMap<&str, &str> = uri
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|p| p.split_once('='))
+        .collect();
+    if query.get("sid") != Some(&state.sid.as_str()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match uri.path() {
+        "/calllist.lua" => xml(data::calls(
+            *state.new_fax.lock().unwrap(),
+            &state.missed.lock().unwrap(),
+        )),
+        "/phonebook.lua" if query.get("pbid") == Some(&"258") => {
+            xml(data::blocked(&state.blocked.lock().unwrap()))
+        }
+        "/download.lua" => {
+            let path = query.get("path").copied().unwrap_or_default();
+            if path.replace("%2F", "/").starts_with("/data/tam/rec/rec.0.") {
+                ([(header::CONTENT_TYPE, "audio/x-wav")], data::recording()).into_response()
+            } else if path.replace("%2F", "/") == "/data/faxbox/fax.pdf" {
+                ([(header::CONTENT_TYPE, "application/pdf")], data::fax()).into_response()
+            } else {
+                StatusCode::NOT_FOUND.into_response()
+            }
+        }
+        "/phonebook.lua" => data::phonebook(
+            &state.contacts.lock().unwrap(),
+            query.get("pbid").copied().unwrap_or_default(),
+        )
+        .map_or_else(|| StatusCode::NOT_FOUND.into_response(), xml),
+        "/tamcalllist.lua" => xml(data::messages(&state.messages.lock().unwrap())),
+        "/devicehostlist.lua" => xml(data::hosts(
+            &state.config.lock().unwrap(),
+            *state.joined.lock().unwrap(),
+        )),
+        "/meshlist.lua" => data::mesh(*state.joined.lock().unwrap()).into_response(),
+        "/wlandevicelist.lua" => xml(data::RADIO.to_owned()),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Needs the login, as the real one does.
+async fn backup(
+    State(state): State<Shared>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    match authenticate(&state, &Method::GET, uri.path(), &headers) {
+        Some((_, user)) if user.rights.config => {
+            "**** FRITZ!Box CONFIGURATION EXPORT\nPassword=$$$$BEISPIEL\n**** END OF EXPORT 0000 ****\n"
+                .into_response()
+        }
+        _ => unauthorized(&state),
+    }
+}
