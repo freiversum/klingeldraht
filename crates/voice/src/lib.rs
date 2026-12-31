@@ -163,8 +163,9 @@ pub fn devices() -> Vec<Device> {
 }
 
 /// The tests must neither make a sound nor listen.
+/// Packages test the release build, so this works there, too.
 fn silent() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("KLINGELDRAHT_SILENT").is_some()
+    std::env::var_os("KLINGELDRAHT_SILENT").is_some()
 }
 
 fn role() -> gst::Structure {

@@ -157,7 +157,7 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - Codecs are G.722 (needs `gst-libav`) and G.711. Echo cancellation is `webrtcdsp` from
   `gst-plugins-bad`; without it, the setup recommends a headset
 - Sound runs on a thread of its own, because opening a device can take a while
-- `KLINGELDRAHT_SILENT=1` keeps debug builds silent, with invented devices
+- `KLINGELDRAHT_SILENT=1` keeps calls silent, with invented devices, for tests
 
 ## Notifications
 
