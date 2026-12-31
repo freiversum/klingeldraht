@@ -24,6 +24,16 @@ So far only tested against the pretend router:
 - [ ] A fax from someone else, and the printer from another program
 - [ ] Notifications after standby and after a restart of the router
 
+## Ideas
+
+- [ ] VPN to the home network as a switch in GNOME. WireGuard: open the right page
+  of the router, import the file it offers into NetworkManager. The documented
+  interface only creates an IPsec access (`SetAppVPN`, `SetAppVPNwithPFS`), which
+  would work without the web interface but needs a plugin for NetworkManager
+- [ ] Open `tel:` links with the dialog to dial a number
+- [ ] Find contacts in the GNOME overview (search provider)
+- [ ] Do not disturb while somebody is on the phone
+
 ## Later
 
 - [ ] Confirmation on the router (two-factor), needs SOAP headers in `tr064`
