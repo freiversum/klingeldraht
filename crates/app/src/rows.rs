@@ -155,7 +155,7 @@ pub fn add_number_actions(
     row: &impl IsA<adw::ActionRow>,
     number: &str,
     name: Option<&str>,
-    contact: Option<Place>,
+    extra: Option<&gio::Menu>,
 ) {
     let target = (number, name.unwrap_or(number)).to_variant();
     row.add_suffix(
@@ -182,8 +182,8 @@ pub fn add_number_actions(
         ));
     }
     menu.append_item(&item(&t("Block Number…"), "app.block", &target));
-    if let Some(place) = contact {
-        menu.append_section(None, &contact_menu(place));
+    if let Some(extra) = extra {
+        menu.append_section(None, extra);
     }
     row.add_suffix(&menu_button(&menu));
 }
@@ -201,6 +201,16 @@ pub fn menu_button(menu: &gio::Menu) -> gtk::MenuButton {
         .tooltip_text(t("More"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
+        .menu_model(menu)
+        .build()
+}
+
+/// For the header of a page.
+pub fn page_menu(menu: &gio::Menu) -> gtk::MenuButton {
+    add_keys(menu);
+    gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(t("More Options"))
         .menu_model(menu)
         .build()
 }
@@ -308,10 +318,32 @@ pub fn call_row(call: &Call, with_day: bool, short: bool) -> adw::ActionRow {
         .use_markup(false)
         .build();
     row.add_prefix(&gtk::Image::from_icon_name(icon));
-    if let Some(number) = call.number.as_ref().filter(|_| !short) {
-        add_number_actions(&row, number, call.name.as_deref(), None);
+    let delete = delete_call_menu(call);
+    match call.number.as_ref().filter(|_| !short) {
+        Some(number) => add_number_actions(&row, number, call.name.as_deref(), Some(&delete)),
+        None => row.add_suffix(&menu_button(&delete)),
     }
     row
+}
+
+/// Finds a call again, also one in the archive.
+pub fn call_target(call: &Call) -> glib::Variant {
+    klingeldraht_core::hidden::key(call).to_variant()
+}
+
+pub fn delete_call_menu(call: &Call) -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append_item(&item(&t("Delete"), "app.delete-call", &call_target(call)));
+    if let Some(number) = &call.number {
+        let who = call.name.as_ref().unwrap_or(number);
+        let target = (number.as_str(), who.as_str()).to_variant();
+        menu.append_item(&item(
+            &t("Delete All With This Number…"),
+            "app.delete-calls-of",
+            &target,
+        ));
+    }
+    menu
 }
 
 /// Narrow windows wrap the line, but never in front of a dot or inside a part.
@@ -327,20 +359,23 @@ pub fn day(date: NaiveDate) -> String {
     match (Local::now().date_naive() - date).num_days() {
         0 => t("Today"),
         1 => t("Yesterday"),
-        _ => {
-            use chrono::Datelike;
-            glib::DateTime::from_local(
-                date.year(),
-                date.month() as i32,
-                date.day() as i32,
-                0,
-                0,
-                0.0,
-            )
-            .and_then(|d| d.format("%x"))
-            .map_or_else(|_| date.to_string(), Into::into)
-        }
+        _ => self::date(date),
     }
+}
+
+/// As the language of the desktop writes it.
+pub fn date(date: NaiveDate) -> String {
+    use chrono::Datelike;
+    glib::DateTime::from_local(
+        date.year(),
+        date.month() as i32,
+        date.day() as i32,
+        0,
+        0,
+        0.0,
+    )
+    .and_then(|d| d.format("%x"))
+    .map_or_else(|_| date.to_string(), Into::into)
 }
 
 pub fn when(date: NaiveDateTime) -> String {

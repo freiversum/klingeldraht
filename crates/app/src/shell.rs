@@ -266,11 +266,6 @@ impl Shell {
         self.config.update(state);
     }
 
-    /// Whether there are calls in the archive to delete.
-    pub fn update_archive(&self, filled: bool) {
-        self.calls.update_archive(filled);
-    }
-
     /// `None` while nothing is recorded.
     pub fn update_record(&self, state: &State, record: Option<&Record>, filled: bool) {
         self.home.update_record(state, record);
@@ -331,7 +326,7 @@ impl Shell {
         let Some(data) = state.data.as_ref().filter(|_| lists) else {
             return;
         };
-        self.calls.update(&data.calls, &state.older);
+        self.calls.update(state.listed().cloned().collect());
         self.messages.update(&data.machines, &data.messages);
         self.contacts
             .update(&data.books, &data.contacts, &data.blocked);

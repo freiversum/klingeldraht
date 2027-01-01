@@ -60,6 +60,10 @@ pub fn is_received(call: &Call) -> bool {
     call.medium == Medium::Fax && call.kind == Kind::Incoming
 }
 
+pub fn is_sent(call: &Call) -> bool {
+    call.medium == Medium::Fax && call.kind == Kind::Outgoing
+}
+
 /// The router did not keep it, and had time enough to do so.
 pub fn is_lost(call: &Call) -> bool {
     call.path.is_none()
@@ -188,21 +192,48 @@ impl Archive {
         self.save()
     }
 
+    /// Bytes of the documents.
+    pub fn size(&self) -> u64 {
+        let sizes = self.content.sent.iter().map(|s| self.document(s.id));
+        sizes
+            .filter_map(|file| std::fs::metadata(file).ok())
+            .map(|m| m.len())
+            .sum()
+    }
+
+    pub fn clear(&mut self) -> io::Result<()> {
+        for sent in std::mem::take(&mut self.content.sent) {
+            let _ = std::fs::remove_file(self.document(sent.id));
+        }
+        self.save()
+    }
+
+    /// Calls of the router for a fax from here. Without it, they would show
+    /// as sent by something else.
+    pub fn calls_of<'a>(sent: &Sent, calls: &'a [Call]) -> Vec<&'a Call> {
+        calls
+            .iter()
+            .filter(|c| is_sent(c) && belongs(c, sent))
+            .collect()
+    }
+
     /// Faxes that something else sent through the router. Those from here
     /// are in its list, too, and would show twice.
     pub fn sent_elsewhere<'a>(&self, calls: &'a [Call]) -> Vec<&'a Call> {
         calls
             .iter()
-            .filter(|c| c.medium == Medium::Fax && c.kind == Kind::Outgoing)
-            .filter(|c| {
-                !self.content.sent.iter().any(|s| {
-                    c.date
-                        .is_some_and(|d| (d - s.date).abs() < TimeDelta::minutes(30))
-                        && c.number.as_deref().is_some_and(|n| same(n, &s.number))
-                })
-            })
+            .filter(|c| is_sent(c) && !self.content.sent.iter().any(|s| belongs(c, s)))
             .collect()
     }
+}
+
+fn belongs(call: &Call, sent: &Sent) -> bool {
+    call.date
+        .is_some_and(|d| (d - sent.date).abs() < TimeDelta::minutes(30))
+        && call
+            .number
+            .as_deref()
+            .is_some_and(|n| same(n, &sent.number))
 }
 
 /// The router may write the area code where the user left it out.
@@ -283,9 +314,19 @@ mod tests {
         assert!(archive.document(id).is_file());
         // The router lists it as well.
         assert!(archive.sent_elsewhere(&[fax(3, Kind::Outgoing)]).is_empty());
+        let calls = [fax(3, Kind::Outgoing), fax(4, Kind::Incoming)];
+        let sent = archive.sent()[0].clone();
+        assert_eq!(Archive::calls_of(&sent, &calls), [&calls[0]]);
+        assert_eq!(archive.size(), 4);
         archive.remove(id).unwrap();
         assert!(!archive.document(id).exists());
         assert_eq!(archive.sent_elsewhere(&[fax(3, Kind::Outgoing)]).len(), 1);
+
+        std::fs::write(&document, "%PDF").unwrap();
+        let id = archive.add(sent, &document).unwrap();
+        archive.clear().unwrap();
+        assert!(!archive.document(id).exists());
+        assert!(Archive::open(&folder).sent().is_empty());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

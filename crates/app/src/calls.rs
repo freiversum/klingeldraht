@@ -6,6 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::gio;
 use klingeldraht_core::calls::{Call, Kind, Medium};
+use klingeldraht_core::hidden;
 
 use crate::app::{App, State};
 use crate::duo::{self, Duo};
@@ -31,7 +32,6 @@ pub struct Calls {
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     calls: RefCell<Option<Vec<Call>>>,
     limit: Cell<usize>,
-    menu: gtk::MenuButton,
 }
 
 fn csv<'a>(calls: impl Iterator<Item = &'a Call>) -> String {
@@ -66,11 +66,12 @@ impl Calls {
         let search = rows::search_button();
         let header = adw::HeaderBar::new();
         header.pack_start(&search);
-        let menu = gtk::MenuButton::builder()
-            .icon_name("view-more-symbolic")
-            .tooltip_text(t("More Options"))
-            .build();
-        header.pack_end(&menu);
+        let menu = gio::Menu::new();
+        menu.append(Some(&t("Export as CSV…")), Some("app.export-calls"));
+        let section = gio::Menu::new();
+        section.append(Some(&t("Delete All Calls…")), Some("app.delete-calls"));
+        menu.append_section(None, &section);
+        header.pack_end(&rows::page_menu(&menu));
         header.pack_end(
             &gtk::Button::builder()
                 .icon_name("call-start-symbolic")
@@ -123,9 +124,7 @@ impl Calls {
             groups: RefCell::default(),
             calls: RefCell::default(),
             limit: Cell::new(STEP),
-            menu,
         });
-        this.update_archive(false);
         let weak = Rc::downgrade(&this);
         this.entry.connect_search_changed(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -157,23 +156,15 @@ impl Calls {
         }
     }
 
-    pub fn update_archive(&self, filled: bool) {
-        let menu = gio::Menu::new();
-        menu.append(Some(&t("Export as CSV…")), Some("app.export-calls"));
-        if filled {
-            let section = gio::Menu::new();
-            section.append(Some(&t("Delete Archive…")), Some("app.delete-archive"));
-            menu.append_section(None, &section);
-        }
-        rows::add_keys(&menu);
-        self.menu.set_menu_model(Some(&menu));
-    }
-
-    /// `older` are those only the archive has.
-    pub fn update(self: &Rc<Self>, calls: &[Call], older: &[Call]) {
-        let mut calls = [calls, older].concat();
+    /// With those that only the archive has.
+    pub fn update(self: &Rc<Self>, mut calls: Vec<Call>) {
         calls.sort_by_key(|c| std::cmp::Reverse(c.date));
+        let there = |key: &str| calls.iter().any(|c| hidden::key(c) == key);
+        let gone = self.duo.chosen().is_some_and(|key| !there(&key));
         self.calls.replace(Some(calls));
+        if gone {
+            self.close();
+        }
         self.fill();
         if let Some(person) = &*self.person.borrow() {
             person.renew();
@@ -226,8 +217,7 @@ impl Calls {
         let wide = self.duo.is_wide();
         let row = rows::call_row(call, false, wide);
         if let Some(number) = call.number.clone().filter(|_| wide) {
-            // The archive has calls of more than one router, with equal ids.
-            let key = format!("{} {}", call.id, call.date.unwrap_or_default());
+            let key = hidden::key(call);
             duo::set_key(&row, &key);
             row.set_activatable(true);
             let (weak, name) = (Rc::downgrade(self), call.name.clone());

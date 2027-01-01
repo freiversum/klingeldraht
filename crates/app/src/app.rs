@@ -1,7 +1,11 @@
 //! The process: one background service, and a window when wanted.
 
+mod delete;
+
+pub use delete::Stored;
+
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::process::Command as Program;
 use std::rc::Rc;
@@ -17,6 +21,7 @@ use klingeldraht_core::calls::Call;
 use klingeldraht_core::config::{Basics, System};
 use klingeldraht_core::desk::Desk;
 use klingeldraht_core::faxes::{self, Archive, Sent};
+use klingeldraht_core::hidden::{self, Hidden};
 use klingeldraht_core::hosts::{self, Host};
 use klingeldraht_core::internet::{self, Carrier, Internet, Rates, Update};
 use klingeldraht_core::known::Known;
@@ -157,7 +162,7 @@ impl Drop for Full {
 
 /// They name an entry of the router by its place in a list. With a list from
 /// before, they could hit another one.
-const PLACED: [&str; 9] = [
+const PLACED: [&str; 10] = [
     "edit-contact",
     "delete-contact",
     "import-contacts",
@@ -167,6 +172,7 @@ const PLACED: [&str; 9] = [
     "save-message",
     "toggle-message",
     "delete-message",
+    "delete-heard",
 ];
 
 /// What is still from the time before the start.
@@ -188,6 +194,8 @@ pub struct State {
     pub old: Old,
     /// Calls that only the archive has.
     pub older: Vec<Call>,
+    /// Faxes that were deleted from the list of calls, see [`Hidden`].
+    unlisted: BTreeSet<String>,
     pub error: Option<Error>,
     /// The home network. Only read while a page shows it.
     pub home: Option<Home>,
@@ -217,6 +225,16 @@ pub struct State {
     pub dialed: Option<u32>,
     /// With the time they came in.
     pub rates: VecDeque<(Instant, Rates)>,
+}
+
+impl State {
+    /// The list of calls, with those that only the archive has at the end.
+    pub fn listed(&self) -> impl Iterator<Item = &Call> {
+        let calls = self.data.iter().flat_map(|d| &d.calls);
+        calls
+            .filter(|c| self.unlisted.is_empty() || !self.unlisted.contains(&hidden::key(c)))
+            .chain(&self.older)
+    }
 }
 
 struct Window {
@@ -262,6 +280,7 @@ pub struct App {
     faxes: RefCell<Archive>,
     /// `None` if the file cannot be read.
     calls: RefCell<Option<CallArchive>>,
+    hidden: RefCell<Hidden>,
     /// The same.
     record: RefCell<Option<Record>>,
     record_watch: RefCell<Option<glib::JoinHandle<()>>>,
@@ -327,6 +346,7 @@ impl App {
             ),
             record_watch: RefCell::default(),
             names_at: Cell::default(),
+            hidden: RefCell::new(Hidden::open(&glib::user_data_dir().join("klingeldraht"))),
             missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
             news: RefCell::new(news::News::open(
                 &glib::user_data_dir().join("klingeldraht"),
@@ -632,6 +652,9 @@ impl App {
         {
             let mut state = self.state.borrow_mut();
             state.data = cache.load();
+            if let Some(data) = &mut state.data {
+                self.hidden.borrow().sift(&mut data.calls);
+            }
             state.home = cache.load();
             state.internet = cache.load();
             state.old = Old {
@@ -941,6 +964,7 @@ impl App {
         }
         self.look_at_outages();
         self.refresh_news();
+        self.refresh_stored();
     }
 
     /// Shows what is new on the overview, and runs `also` with all of it.
@@ -1004,23 +1028,6 @@ impl App {
             eprintln!("klingeldraht: news: {e}");
         }
         self.refresh_news();
-    }
-
-    fn delete_record(self: &Rc<Self>) {
-        let app = self.clone();
-        self.ask(
-            &t("Delete Records?"),
-            &t("Data usage and the connection log of this computer are gone for good."),
-            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
-            move || {
-                let result = app.record.borrow_mut().as_mut().map(Record::delete);
-                match result {
-                    Some(Err(e)) => app.toast(&fill(&t("Not deleted: {}"), &e.to_string())),
-                    _ => app.toast(&t("Records deleted")),
-                }
-                app.refresh_record();
-            },
-        );
     }
 
     fn export_record(self: &Rc<Self>, title: &str, table: fn(&Record) -> String) {
@@ -1472,6 +1479,7 @@ impl App {
                 .update_faxes(&self.state.borrow(), &self.faxes.borrow());
         }
         self.refresh_news();
+        self.refresh_stored();
     }
 
     /// Asks the router whether it takes faxes from here. Makes no call.
@@ -1529,6 +1537,7 @@ impl App {
             }
         });
         self.refresh_test_fax();
+        self.refresh_stored();
         self.check_fax();
         self.present(dialog.upcast_ref());
     }
@@ -1560,6 +1569,10 @@ impl App {
         let state = self.state.borrow();
         let calls = &state.data.as_ref()?.calls;
         calls.iter().find(|c| c.id == id).cloned()
+    }
+
+    fn call_at(&self, target: Option<&glib::Variant>) -> Option<Call> {
+        self.call(target?.str()?)
     }
 
     fn sent_fax(&self, target: Option<&glib::Variant>) -> Option<Sent> {
@@ -1862,7 +1875,12 @@ impl App {
                         notify::missed(&self.application, &call, known);
                     }
                 }
-                Notice::Loaded(data) => {
+                Notice::Loaded(mut data) => {
+                    let mut hidden = self.hidden.borrow_mut();
+                    if let Err(e) = hidden.tidy(&data.calls) {
+                        eprintln!("klingeldraht: deleted calls: {e}");
+                    }
+                    hidden.sift(&mut data.calls);
                     lists = state.data.as_ref() != Some(&data);
                     first = std::mem::take(&mut state.old.data);
                     if lists {
@@ -1893,14 +1911,16 @@ impl App {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
         state.older.clear();
-        let (Some(data), Some(archive)) = (&state.data, &mut *self.calls.borrow_mut()) else {
+        state.unlisted = self.hidden.borrow().unlisted().clone();
+        let Some(archive) = &mut *self.calls.borrow_mut() else {
             return;
         };
-        if settings::keep_calls() {
-            if let Err(e) = archive.keep(&data.calls) {
+        if state.data.is_some() && settings::keep_calls() {
+            let calls: Vec<_> = state.listed().cloned().collect();
+            if let Err(e) = archive.keep(&calls) {
                 eprintln!("klingeldraht: archive: {e}");
             }
-            state.older = archive.older(&data.calls);
+            state.older = archive.older(&calls);
         }
     }
 
@@ -1911,23 +1931,6 @@ impl App {
         }
         self.keep_calls();
         self.refresh(true);
-    }
-
-    fn delete_archive(self: &Rc<Self>) {
-        let app = self.clone();
-        self.ask(
-            &t("Delete Archive?"),
-            &t("Calls that the router no longer has are gone for good. Its own list stays."),
-            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
-            move || {
-                let result = app.calls.borrow_mut().as_mut().map(CallArchive::delete);
-                match result {
-                    Some(Err(e)) => app.toast(&fill(&t("Not deleted: {}"), &e.to_string())),
-                    _ => app.toast(&t("Archive deleted")),
-                }
-                app.update_archive();
-            },
-        );
     }
 
     /// Asks GNOME Contacts for names, or forgets them.
@@ -2044,15 +2047,12 @@ impl App {
             window.shell.update_talks(&state);
             if lists {
                 window.shell.update_faxes(&state, &self.faxes.borrow());
-                let archive = self.calls.borrow();
-                window
-                    .shell
-                    .update_archive(archive.as_ref().is_some_and(|a| !a.is_empty()));
             }
         }
         drop(state);
         if lists {
             self.look_at_calls();
+            self.refresh_stored();
         }
         let state = self.state.borrow();
         self.refresh_test_fax();
@@ -2322,6 +2322,31 @@ impl App {
                 app.show();
                 app.open(shell::INTERNET);
             }),
+            entry("delete-call", Some("s"), |app, target| {
+                if let Some(call) = app.call_at(target) {
+                    app.delete_call(call);
+                }
+            }),
+            entry("delete-received-fax", Some("s"), |app, target| {
+                if let Some(call) = app.call_at(target) {
+                    app.delete_received_fax(call);
+                }
+            }),
+            entry("delete-calls", None, |app, _| app.delete_calls()),
+            entry("delete-calls-of", Some("(ss)"), |app, target| {
+                if let Some((number, name)) =
+                    target.and_then(glib::Variant::get::<(String, String)>)
+                {
+                    app.delete_calls_of(&number, &name);
+                }
+            }),
+            entry("delete-received", None, |app, _| {
+                app.delete_faxes(true, false)
+            }),
+            entry("delete-sent", None, |app, _| app.delete_faxes(false, true)),
+            entry("delete-faxes", None, |app, _| app.delete_faxes(true, true)),
+            entry("delete-heard", None, |app, _| app.delete_heard()),
+            entry("delete-stored", None, |app, _| app.delete_stored()),
             entry("delete-archive", None, |app, _| app.delete_archive()),
             entry("save-message", Some("(uu)"), |app, target| {
                 if let Some(message) = app.message(target) {
@@ -2493,7 +2518,7 @@ impl App {
             }),
             entry("delete-message", Some("(uu)"), |app, target| {
                 if let Some(message) = app.message(target) {
-                    app.delete(message);
+                    app.delete_message(message);
                 }
             }),
         ]);
@@ -2606,8 +2631,8 @@ impl App {
         body: &str,
         yes: Option<(&str, adw::ResponseAppearance)>,
         run: impl Fn() + 'static,
-    ) {
-        self.question(heading, body, yes, run, "cancel");
+    ) -> adw::AlertDialog {
+        self.question(heading, body, yes, run, "cancel")
     }
 
     /// Like [`ask`](Self::ask), for something harmless that Return may start.
@@ -2623,7 +2648,7 @@ impl App {
         yes: Option<(&str, adw::ResponseAppearance)>,
         run: impl Fn() + 'static,
         default: &str,
-    ) {
+    ) -> adw::AlertDialog {
         let mut taken = Vec::new();
         let dialog = adw::AlertDialog::new(Some(heading), Some(body));
         if let Some((label, appearance)) = yes {
@@ -2647,47 +2672,25 @@ impl App {
             });
         });
         let window = self.window.borrow().as_ref().map(|w| w.window.clone());
-        dialog.present(window.as_ref());
-    }
-
-    fn delete_fax(self: &Rc<Self>, sent: &Sent) {
-        let (app, id) = (self.clone(), sent.id);
-        self.ask(
-            &t("Delete Fax?"),
-            &t("The fax and its document are removed from the list on this computer."),
-            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
-            move || {
-                if let Err(e) = app.faxes.borrow_mut().remove(id) {
-                    eprintln!("klingeldraht: list of faxes: {e}");
-                }
-                app.refresh_faxes();
-                if let Some(duo) = app.duo(|s| &s.faxes.duo) {
-                    duo.close();
-                }
-                app.toast(&t("Fax deleted"));
-            },
-        );
-    }
-
-    fn delete(self: &Rc<Self>, message: Message) {
-        let app = self.clone();
-        self.ask(
-            &t("Delete Message?"),
-            &fill(
-                &t("The message from {} is deleted on the router and cannot be restored."),
-                &messages::title(&message),
-            ),
-            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
-            move || {
-                if let Some(window) = &*app.window.borrow() {
-                    window.shell.messages.stop();
-                }
-                let message = message.clone();
-                app.change(t("Message deleted"), move |r| async move {
-                    r.delete_message(&message).await
+        // What was pressed may have nothing left to do and not take the focus
+        // back. Without it, the preferences would not hear the keyboard.
+        if let Some(preferences) = &*self.preferences.borrow() {
+            let below = preferences.dialog.downgrade();
+            dialog.connect_closed(move |_| {
+                let below = below.clone();
+                glib::idle_add_local_once(move || {
+                    let Some(below) = below.upgrade() else {
+                        return;
+                    };
+                    let focus = below.root().and_then(|r| r.focus());
+                    if !focus.is_some_and(|f| f.is_sensitive() && f.is_ancestor(&below)) {
+                        below.child_focus(gtk::DirectionType::TabForward);
+                    }
                 });
-            },
-        );
+            });
+        }
+        dialog.present(window.as_ref());
+        dialog
     }
 
     fn block(self: &Rc<Self>, number: String, name: String) {
@@ -2856,12 +2859,22 @@ impl App {
 
     fn forget(self: &Rc<Self>) {
         let app = self.clone();
-        self.ask(
+        let wipe = gtk::CheckButton::builder()
+            .label(t(
+                "Also delete the archive of calls, sent faxes and records on this computer",
+            ))
+            .build();
+        if let Some(label) = wipe.last_child().and_downcast::<gtk::Label>() {
+            label.set_wrap(true);
+            label.set_margin_start(6);
+        }
+        let extra = wipe.clone();
+        let dialog = self.ask(
             &t("Disconnect from Router?"),
             &t("Klingeldraht forgets its login and no longer reports calls. The router keeps its entry for the app until you remove it there, under “Apps” with the users."),
             Some((&t("Disconnect"), adw::ResponseAppearance::Destructive)),
             move || {
-                let app = app.clone();
+                let (app, wipe) = (app.clone(), wipe.is_active());
                 let (desk, access) = (app.phone.desk.borrow().clone(), app.access());
                 glib::spawn_future_local(async move {
                     if let (Some(desk), Some(access)) = (desk, access) {
@@ -2881,6 +2894,9 @@ impl App {
                     match spawn(Access::forget()).await.expect("no panic") {
                         Ok(()) => {
                             let host = app.state.borrow().host.clone();
+                            if wipe && let Err(e) = app.wipe_all() {
+                                eprintln!("klingeldraht: not deleted: {e}");
+                            }
                             app.disconnect();
                             app.offer_removal(crate::rows::page_address(&host, "users/apps"));
                         }
@@ -2889,6 +2905,7 @@ impl App {
                 });
             },
         );
+        dialog.set_extra_child(Some(&extra));
     }
 
     /// The entry of the app stays on the router, only the user can remove it.

@@ -152,14 +152,14 @@ def gone(text):
 
 def go(title):
     """Picks a page in the sidebar."""
-    if os.environ.get("LOOK"):
+    if os.environ.get("LOOK") or os.environ.get("DELETE") and os.environ.get("DARK"):
         press("Zurück")
         time.sleep(0.5)
     item = node(title, "label")  # the first one is in the sidebar
     while item.get_role_name() != "list item":
         item = item.get_parent()
     place, row = item.get_parent(), item.get_index_in_parent()
-    for _ in range(60):
+    for _ in range(120):  # every call has a menu to pass
         focus = next((n for n in nodes() if n.get_state_set().contains(Atspi.StateType.FOCUSED)), None)
         if focus and focus.get_parent() == place:
             at = focus.get_index_in_parent()
@@ -654,6 +654,199 @@ def wide():
     time.sleep(0.5)
     shot("136-mesh")
     press("Liste")
+    action("quit")
+    app.wait(5)
+
+
+def stored(file):
+    path = f"{os.environ['XDG_DATA_HOME']}/klingeldraht/{file}"
+    return open(path).read() if os.path.exists(path) else ""
+
+
+def start_again():
+    action("quit")
+    app.wait(5)
+    start_again_from_end()
+
+
+def start_again_from_end():
+    global app
+    app = subprocess.Popen([binary])
+    see("Letzte Anrufe")
+    time.sleep(1.5)
+
+
+def delete_calls():
+    """Calls leave the lists here, messages also the router."""
+    preferences()
+    press("Telefon")
+    switch("Anrufe behalten")
+    close("Anrufe und Namen")
+    go("Anrufe")
+    jonas = "Eingehend · 01713920021 · 4 Min."
+    see(jonas)
+    first = json.loads(stored("calls.json"))
+    call = next(c for c in first if c["number"] == "01713920021")
+    key_of = f"{call['id']} {call['date'].replace('T', ' ')}"
+    more = [n for n in nodes() if n.get_name() == "Mehr" and n.get_role_name() == "toggle button" and showing(n)]
+    more[0].get_action_iface().do_action(0)
+    see("Alle mit dieser Nummer löschen …")
+    shot("160-call-menu")
+    key(0xFF1B)
+    time.sleep(0.4)
+    action("delete-call", GLib.Variant("s", key_of))
+    see("Anruf gelöscht")
+    gone(jonas)
+    shot("161-undo")
+    assert "01713920021" not in stored("hidden.json") and key_of in stored("hidden.json"), stored("hidden.json")
+    assert "01713920021" not in stored("calls.json"), "still in the archive"
+    press("Rückgängig")
+    see(jonas)
+    assert json.loads(stored("calls.json")) == first and not stored("hidden.json")
+    ok("undone")
+
+    action("delete-call", GLib.Variant("s", key_of))
+    gone(jonas)
+    action("refresh")
+    time.sleep(1)
+    gone(jonas)
+    start_again()
+    go("Anrufe")
+    see("Praxis Dr. Lindner")
+    assert not any(jonas in n for _, n in texts()), "came back"
+    ok("stays deleted")
+
+    action("delete-calls-of", GLib.Variant("(ss)", ("03023125014", "Praxis Dr. Lindner")))
+    see("Anrufe mit Praxis Dr. Lindner löschen?")
+    careful()
+    press("Löschen")
+    see("Anrufe gelöscht")
+    see("Box öffnen")
+    gone("Praxis Dr. Lindner")
+    node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
+    see("Alle Anrufe löschen …")
+    shot("162-page-menu")
+    key(0xFF1B)
+    time.sleep(0.4)
+    action("delete-calls")
+    see("Anrufe löschen?")
+    careful()
+    shot("163-ask")
+    press("Löschen")
+    see("Keine Anrufe")
+    shot("164-empty")
+    assert not stored("calls.json"), "the archive is still there"
+    fake.write("missed 02214710233\n")
+    time.sleep(0.3)
+    action("refresh")
+    see("02214710233")
+    ok("new calls appear")
+
+    go("Anrufbeantworter")
+    see("Jonas Albrecht")
+    action("delete-heard")
+    see("löschen?")
+    careful()
+    press("Löschen")
+    see("Nachrichten gelöscht")
+    gone("Jonas Albrecht")
+    see("Praxis Dr. Lindner")
+    ok("new messages stay")
+    shot("165-messages")
+    action("quit")
+    app.wait(5)
+
+
+def delete_faxes():
+    """Received ones leave the lists here, sent ones are gone for good."""
+    folder = f"{os.environ['XDG_DATA_HOME']}/klingeldraht"
+    fake.write("fax\n")
+    go("Fax")
+    see("Empfangen")
+    see("Marlene Vogt")
+    shot("170-faxes")
+    first = [n for role, n in texts() if role == "label"]
+    more = [n for n in nodes() if n.get_name() == "Mehr" and n.get_role_name() == "toggle button" and showing(n)]
+    more[0].get_action_iface().do_action(0)
+    see("Löschen")
+    shot("171-fax-menu")
+    node("Löschen", "menu item").get_action_iface().do_action(0)
+    see("Fax gelöscht")
+    shot("172-undo")
+    assert "gone" in stored("hidden.json")
+    assert not any("nicht abgelegt" in n and "Box" in n for n in names()), "a wrong hint"
+    press("Rückgängig")
+    until(lambda: [n for role, n in texts() if role == "label" and n in first] == first, "not restored")
+    ok("undone")
+
+    # From the list of calls, the fax itself stays.
+    go("Anrufe")
+    see("Marlene Vogt")
+    action("delete-calls")
+    see("Empfangene Faxe bleiben auf der Seite „Fax“.")
+    press("Löschen")
+    see("Keine Anrufe")
+    go("Fax")
+    see("Marlene Vogt")
+    ok("faxes stay")
+
+    node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
+    see("Alle Faxe löschen …")
+    shot("173-page-menu")
+    key(0xFF1B)
+    time.sleep(0.4)
+    action("delete-received")
+    see("Alle empfangenen Faxe löschen?")
+    careful()
+    press("Löschen")
+    see("Faxe gelöscht")
+    see("Keine Faxe")
+
+    # Made up, as if it had been sent from here.
+    action("quit")
+    app.wait(5)
+    content = json.loads(stored("faxes.json"))
+    content["sent"] = [{"id": i, "date": "2026-12-28T10:00:00", "number": "03023125014", "name": None, "line": "4711",
+                        "title": "Brief", "pages": 1, "fine": True, "failure": None} for i in (2, 1)]
+    for i in (1, 2):
+        with open(f"{folder}/sent-{i}.pdf", "w") as f:
+            f.write("x" * 30000)
+    with open(f"{folder}/faxes.json", "w") as f:
+        json.dump(content, f)
+    record()
+    start_again_from_end()
+    preferences()
+    press("Daten")
+    see("2 Faxe")
+    see("Seit ")
+    shot("174-data")
+    open_row("Alle Daten löschen …")
+    see("Alle Daten löschen?")
+    careful()
+    shot("175-ask-all")
+    press_in_dialog("Löschen")
+    see("Daten gelöscht")
+    see("Nichts gespeichert")
+    assert not [f for f in os.listdir(folder) if f.startswith("sent-")], os.listdir(folder)
+    shot("176-nothing")
+    close("Auf diesem Rechner")
+    action("forget")
+    see("Verbindung zur Box trennen?")
+    shot("177-disconnect")
+    assert stored("hidden.json")
+    box = node("Auch Anrufarchiv, gesendete Faxe und Aufzeichnungen auf diesem Rechner löschen", "check box")
+    for _ in range(6):
+        if box.get_state_set().contains(Atspi.StateType.FOCUSED):
+            break
+        key(0xFF09)  # Tab
+        time.sleep(0.1)
+    key(0x20)
+    time.sleep(0.3)
+    assert box.get_state_set().contains(Atspi.StateType.CHECKED), "not checked"
+    press_in_dialog("Trennen")
+    see("Mit der Box verbinden")
+    assert not stored("hidden.json")
+    ok("nothing left")
     action("quit")
     app.wait(5)
 
@@ -1389,7 +1582,7 @@ def books():
     go("Anrufe")
     see("Klempnerei Rohrbach")
     node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
-    see("Archiv löschen …")
+    see("Alle Anrufe löschen …")
     shot("108-calls-menu")
     key(0xFF1B)
     time.sleep(0.5)
@@ -1620,11 +1813,14 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS", "DELETE"))):
     pages()
     shortcuts()
     action("quit")
     app.wait(5)
+    sys.exit()
+if os.environ.get("DELETE"):
+    delete_calls() if os.environ["DELETE"] == "1" else delete_faxes()
     sys.exit()
 if os.environ.get("NEWS"):
     news() if os.environ["NEWS"] == "1" else old_news()

@@ -30,7 +30,11 @@ impl Messages {
         let content = Columns::new();
         let player = Player::new();
         let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
+        let header = adw::HeaderBar::new();
+        let menu = gio::Menu::new();
+        menu.append(Some(&t("Delete Heard Messages…")), Some("app.delete-heard"));
+        header.pack_end(&rows::page_menu(&menu));
+        view.add_top_bar(&header);
         let pane = Pane::new(&content.view);
         view.set_content(Some(&pane.view));
         view.add_bottom_bar(&player.bar);

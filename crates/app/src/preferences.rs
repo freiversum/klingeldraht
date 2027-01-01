@@ -6,11 +6,12 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::gio;
 
-use crate::app::App;
+use crate::app::{App, Stored};
 use crate::dial::PhoneRow;
 use crate::phone_setup;
+use crate::rows;
 use crate::settings::{self, Fax, Notify};
-use crate::text::{fill, t};
+use crate::text::{self, fill, nt, t};
 
 pub struct Preferences {
     pub dialog: adw::PreferencesDialog,
@@ -18,6 +19,7 @@ pub struct Preferences {
     printer_button: gtk::Button,
     test: adw::ActionRow,
     phone: phone_setup::Group,
+    data: DataPage,
     /// Waits for its answer.
     dialling: Rc<PhoneRow>,
 }
@@ -88,6 +90,8 @@ impl Preferences {
 
         let lists = lists(app);
 
+        let data = DataPage::new();
+
         let page = |title: String, icon: &str, groups: &[&adw::PreferencesGroup]| {
             let page = adw::PreferencesPage::builder()
                 .title(title)
@@ -110,6 +114,7 @@ impl Preferences {
                 &[&computer.group, &calls, &lists],
             ),
             page(t("Fax"), "printer-symbolic", &[&fax(app), &tools]),
+            page(t("Data"), "user-trash-symbolic", &[&data.stored, &data.all]),
         ];
         let dialog = adw::PreferencesDialog::builder()
             .title(t("Preferences"))
@@ -125,10 +130,15 @@ impl Preferences {
             printer_button,
             test,
             phone: computer,
+            data,
             dialling: phone,
         };
         this.update_printer(settings::fax().printer);
         this
+    }
+
+    pub fn update_stored(&self, stored: &Stored) {
+        self.data.update(stored);
     }
 
     pub fn update_phone(&self, app: &Rc<App>) {
@@ -149,6 +159,94 @@ impl Preferences {
         });
         self.printer_button
             .set_label(&if on { t("Remove…") } else { t("Set Up…") });
+    }
+}
+
+/// What is kept on this computer, to delete it.
+struct DataPage {
+    stored: adw::PreferencesGroup,
+    all: adw::PreferencesGroup,
+    calls: (adw::ActionRow, gtk::Button),
+    faxes: (adw::ActionRow, gtk::Button),
+    record: (adw::ActionRow, gtk::Button),
+    everything: adw::ButtonRow,
+}
+
+impl DataPage {
+    fn new() -> Self {
+        let row = |title: String, action: &str| {
+            let row = adw::ActionRow::builder()
+                .title(title)
+                .use_markup(false)
+                .build();
+            let button = gtk::Button::builder()
+                .label(t("Delete…"))
+                .valign(gtk::Align::Center)
+                .build();
+            let action = action.to_owned();
+            button.connect_clicked(move |button| {
+                let _ = button.activate_action(&action, None);
+            });
+            row.add_suffix(&button);
+            (row, button)
+        };
+        let calls = row(t("Archive of Calls"), "app.delete-archive");
+        let faxes = row(t("Sent Faxes"), "app.delete-sent");
+        let record = row(t("Data Usage and Outages"), "app.delete-record");
+        let stored = adw::PreferencesGroup::builder()
+            .title(t("On This Computer"))
+            .description(t(
+                "Only you can read these files, but they are not encrypted",
+            ))
+            .build();
+        for (row, _) in [&calls, &faxes, &record] {
+            stored.add(row);
+        }
+        let everything = adw::ButtonRow::builder()
+            .title(t("Delete All Data…"))
+            .build();
+        everything.add_css_class("destructive-action");
+        everything.connect_activated(|row| {
+            let _ = row.activate_action("app.delete-stored", None);
+        });
+        let all = adw::PreferencesGroup::new();
+        all.add(&everything);
+        Self {
+            stored,
+            all,
+            calls,
+            faxes,
+            record,
+            everything,
+        }
+    }
+
+    fn update(&self, stored: &Stored) {
+        let show = |(row, button): &(adw::ActionRow, gtk::Button), text: Option<String>| {
+            button.set_sensitive(text.is_some());
+            row.set_subtitle(&text.unwrap_or_else(|| t("Nothing kept")));
+        };
+        let count = |text: String, n: usize| fill(&text, &n.to_string());
+        let calls = nt("{} call", "{} calls", stored.calls);
+        show(
+            &self.calls,
+            (stored.calls > 0).then(|| count(calls, stored.calls)),
+        );
+        let faxes = nt("{} fax", "{} faxes", stored.faxes);
+        show(
+            &self.faxes,
+            (stored.faxes > 0)
+                .then(|| rows::join(&[count(faxes, stored.faxes), text::bytes(stored.size)])),
+        );
+        show(
+            &self.record,
+            stored.record.then(|| match stored.since {
+                Some(day) => fill(&t("Since {}"), &rows::date(day)),
+                None => t("Connection Log"),
+            }),
+        );
+        self.everything
+            .set_sensitive(stored.calls > 0 || stored.faxes > 0 || stored.record);
     }
 }
 

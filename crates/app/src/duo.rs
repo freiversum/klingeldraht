@@ -112,6 +112,10 @@ impl Duo {
         !self.view.is_collapsed()
     }
 
+    pub fn chosen(&self) -> Option<String> {
+        self.chosen.borrow().clone()
+    }
+
     pub fn is_auto(&self) -> bool {
         self.auto.get()
     }

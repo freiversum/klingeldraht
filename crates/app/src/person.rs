@@ -268,6 +268,7 @@ fn call_row(call: &Call) -> adw::ActionRow {
         .use_markup(false)
         .build();
     row.add_prefix(&gtk::Image::from_icon_name(icon));
+    row.add_suffix(&rows::menu_button(&rows::delete_call_menu(call)));
     row
 }
 

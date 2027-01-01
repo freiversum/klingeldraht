@@ -330,7 +330,8 @@ fn add_contact(group: &adw::PreferencesGroup, contact: &Contact) {
             .subtitle(format!("{} · {}", kind(number), number.number))
             .use_markup(false)
             .build();
-        rows::add_number_actions(&row, &number.number, Some(&contact.name), place);
+        let menu = place.map(rows::contact_menu);
+        rows::add_number_actions(&row, &number.number, Some(&contact.name), menu.as_ref());
         group.add(&row);
         return;
     }

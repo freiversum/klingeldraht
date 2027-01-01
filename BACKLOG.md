@@ -19,7 +19,8 @@ So far only tested against the pretend router:
 - [ ] Data usage and outages over some days: do the numbers match those of the router, is a
   nightly reconnect noted with its time, is a restart of the router counted right
 - [ ] Event log: needs all rights, so its format is only known from the pretend router
-- [ ] Messages: play, mark, delete. Dial back, block and unblock numbers
+- [ ] Deleted calls and faxes stay away over several days and after a restart of the router
+- [ ] Messages: play, mark, delete, delete all heard ones. Dial back, block and unblock numbers
 - [ ] Dialing: choose the phone, hang up while it rings and while it dials. When does the call monitor report the call?
 - [ ] Phone links from Firefox and Chrome
 - [ ] Current calls: duration, name of the phone. Music pauses and goes on

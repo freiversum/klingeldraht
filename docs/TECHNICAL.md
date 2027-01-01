@@ -53,6 +53,7 @@ FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
 DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls
 JOIN=1 build-aux/ui-test/run.sh    # report of a new device
+DELETE=1 build-aux/ui-test/run.sh  # delete calls and messages, DELETE=2 faxes and local data
 START=1 build-aux/ui-test/run.sh   # what is there before the router answers
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
 PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
@@ -193,8 +194,8 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 
 - The archive is `calls.json` in `~/.local/share/klingeldraht`, readable only by you and
   not encrypted. It exists only if *Keep Calls* is on. Switching that off hides it,
-  *Delete Archive…* in the menu of the calls removes it. Disconnecting from the router
-  keeps it. A call is known by its date and id, because the router counts from the start
+  *Data* in the preferences removes it. Disconnecting from the router keeps it, unless you
+  tick the box in the question. A call is known by its date and id, because the router counts from the start
   again after its list was deleted. Recordings and faxes stay on the router.
 - Names come from the phone books of the router first, then from GNOME Contacts. Those are
   read over D-Bus from Evolution Data Server, never written, at the start and when the
@@ -202,6 +203,20 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - An import leaves out a contact if one with the same name already has all its numbers.
 - `BOOKS=1 build-aux/ui-test/run.sh` uses the real Evolution Data Server with an invented
   contact in a session of its own, so it has to be installed for the test.
+
+## Deleting
+
+- The router has no way for an app to delete calls or faxes, only messages, contacts and
+  settings. Deleted calls and received faxes therefore only leave the lists here. The router
+  and the phones keep them, which the questions say, and *Open Router* leads to its pages.
+- What was deleted is in `hidden.json` in `~/.local/share/klingeldraht`: id and date of the
+  call, no number and no name. Entries go once the router has forgotten the call.
+- A single call or received fax goes without a question and can be undone. Everything else
+  asks first. Delete All means all, whatever search and filter show. Current calls stay.
+- A fax deleted from the list of calls stays on the page *Fax*. Deleting a sent fax also hides
+  its call, or it would come back as sent by another device.
+- Messages are deleted on the router, the last one first, because their places move.
+- Deleted calls also leave the archive and what is kept for the next start.
 
 ## What is there at the start
 
@@ -231,8 +246,9 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 
 - The records are `connection.json` in `~/.local/share/klingeldraht`, readable only by you
   and not encrypted: volume per day for 400 days and the last 500 events. *Delete Records…*
-  in the menu of the page *Internet* removes them, switching the recording off only hides
-  them. Disconnecting from the router keeps them.
+  in the menu of the page *Internet* or *Data* in the preferences removes them, switching the
+  recording off only hides them. Disconnecting from the router keeps them, unless you tick
+  the box in the question.
 - Once a minute, also without a window, the app asks over UPnP for the state, the time
   connected, the address and the two 64-bit byte counters. This needs no login.
 - The counters make up for the time the app was not running. What came in over several days

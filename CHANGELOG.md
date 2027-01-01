@@ -54,7 +54,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Router settings: answering machines, call diversions, wake-up calls, Wi-Fi, and
   with full rights updates, time server, DHCP, port forwarding, network storage,
   backup, event log, reconnect and restart
-- Preferences on three pages: general, phone, fax
+- Delete calls: one, all with a number, or all. Delete received and sent faxes, one or all,
+  and all heard messages. A single call or received fax can be brought back with *Undo*.
+  The router cannot delete calls and faxes for an app, so it keeps its own list
+- Page *Data* in the preferences shows what is kept on this computer and deletes it.
+  Disconnecting from the router can do the same
+- Preferences on four pages: general, phone, fax, data
 - The Wi-Fi password is only readable after a click
 - Links that open the right page of the router's web interface
 - After an update, the app switches to the new version by itself while no window is

@@ -121,6 +121,13 @@ impl Faxes {
                 .action_name("app.new-fax")
                 .build(),
         );
+        let menu = gio::Menu::new();
+        menu.append(Some(&t("Delete Received…")), Some("app.delete-received"));
+        menu.append(Some(&t("Delete Sent…")), Some("app.delete-sent"));
+        let section = gio::Menu::new();
+        section.append(Some(&t("Delete All Faxes…")), Some("app.delete-faxes"));
+        menu.append_section(None, &section);
+        header.pack_end(&rows::page_menu(&menu));
         let content = adw::PreferencesPage::new();
         let job = adw::PreferencesGroup::builder().visible(false).build();
         let job_row = adw::ActionRow::builder().use_markup(false).build();
@@ -317,10 +324,32 @@ fn received_row(call: &Call, new: bool) -> adw::ActionRow {
                 .build(),
         );
     }
+    add_menu(&row, &delete_item(call));
     if call.path.is_some() {
         open(&row, "app.open-fax", call.id);
+    } else {
+        leave_room(&row);
     }
     row
+}
+
+/// Nothing to open, but the menus stand in one line.
+fn leave_room(row: &adw::ActionRow) {
+    let arrow = duo::arrow();
+    arrow.set_opacity(0.0);
+    row.add_suffix(&arrow);
+}
+
+fn add_menu(row: &adw::ActionRow, item: &gio::MenuItem) {
+    let menu = gio::Menu::new();
+    menu.append_item(item);
+    row.add_suffix(&rows::menu_button(&menu));
+}
+
+/// For one the router has. Nothing is lost, so nobody is asked.
+fn delete_item(call: &Call) -> gio::MenuItem {
+    let target = rows::call_target(call);
+    rows::item(&t("Delete"), "app.delete-received-fax", &target)
 }
 
 fn sent_row(sent: &Sent) -> adw::ActionRow {
@@ -342,6 +371,8 @@ fn sent_row(sent: &Sent) -> adw::ActionRow {
                 .build(),
         );
     }
+    let id = sent.id.to_variant();
+    add_menu(&row, &rows::item(&t("Delete…"), "app.delete-fax", &id));
     open(&row, "app.open-sent-fax", sent.id);
     row
 }
@@ -352,8 +383,11 @@ fn elsewhere_row(call: &Call) -> adw::ActionRow {
         details.extend(call.number.clone());
     }
     let row = row("document-send-symbolic", &who(call), &details);
+    add_menu(&row, &delete_item(call));
     if call.path.is_some() {
         open(&row, "app.open-fax", call.id);
+    } else {
+        leave_room(&row);
     }
     row
 }
@@ -611,6 +645,9 @@ pub fn read(app: &Rc<App>, call: Call) {
         ));
         menu.append_section(None, &section);
     }
+    let section = gio::Menu::new();
+    section.append_item(&delete_item(&call));
+    menu.append_section(None, &section);
     let name = file_name(call.date, &who);
     let reader = Reader::new(app, &who, &rows::join(&details), &name, &menu);
     app.show_fax(&key, &reader.page);

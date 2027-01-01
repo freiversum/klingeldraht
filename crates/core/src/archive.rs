@@ -44,11 +44,7 @@ impl Archive {
         let mut now: Vec<Call> = calls.iter().filter(over).cloned().collect();
         now.extend(self.older(calls));
         now.sort_by_key(|c| std::cmp::Reverse(key(c)));
-        if now != self.calls {
-            known::save(&self.file, &now)?;
-            self.calls = now;
-        }
-        Ok(())
+        self.replace(now)
     }
 
     /// The calls that are no longer in the list of the router.
@@ -64,6 +60,39 @@ impl Archive {
                 ..call
             })
             .collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.calls.len()
+    }
+
+    fn replace(&mut self, calls: Vec<Call>) -> io::Result<()> {
+        if calls == self.calls {
+            return Ok(());
+        }
+        if calls.is_empty() {
+            return self.delete();
+        }
+        known::save(&self.file, &calls)?;
+        self.calls = calls;
+        Ok(())
+    }
+
+    pub fn remove(&mut self, calls: &[Call]) -> io::Result<()> {
+        let gone: HashSet<_> = calls.iter().map(key).collect();
+        let rest = self.calls.iter().filter(|c| !gone.contains(&key(c)));
+        self.replace(rest.cloned().collect())
+    }
+
+    /// Undoes [`remove`](Self::remove).
+    pub fn restore(&mut self, calls: &[Call]) -> io::Result<()> {
+        let mut all = self.calls.clone();
+        let missing = calls
+            .iter()
+            .filter(|c| self.calls.iter().all(|k| key(k) != key(c)));
+        all.extend(missing.cloned());
+        all.sort_by_key(|c| std::cmp::Reverse(key(c)));
+        self.replace(all)
     }
 
     pub fn delete(&mut self) -> io::Result<()> {
@@ -93,6 +122,28 @@ mod tests {
             minutes: 1,
             path: Some("/x".into()),
         }
+    }
+
+    #[test]
+    fn removes_and_restores() {
+        let folder = std::env::temp_dir().join(format!("kld-remove-{}", std::process::id()));
+        let all = [
+            call(3, 3, Kind::Missed),
+            call(2, 2, Kind::Missed),
+            call(1, 1, Kind::Incoming),
+        ];
+        let mut archive = Archive::open(&folder).unwrap();
+        archive.keep(&all).unwrap();
+        let before = archive.older(&[]);
+        archive.remove(&all[1..2]).unwrap();
+        assert_eq!(Archive::open(&folder).unwrap().len(), 2);
+        // Twice does not double it.
+        archive.restore(&before[1..2]).unwrap();
+        archive.restore(&before[1..2]).unwrap();
+        assert_eq!(Archive::open(&folder).unwrap().older(&[]), before);
+        archive.remove(&all).unwrap();
+        assert!(archive.is_empty() && !folder.join("calls.json").exists());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -252,16 +252,15 @@ impl Home {
         if !lists {
             return;
         }
-        let Some(data) = &state.data else {
+        if state.data.is_none() {
             // The banner says why there is nothing.
             self.calls.group.set_visible(state.error.is_none());
             self.calls.show(vec![rows::loading()]);
             return;
-        };
+        }
         self.calls.group.set_visible(true);
-        let calls: Vec<_> = data
-            .calls
-            .iter()
+        let calls: Vec<_> = state
+            .listed()
             .take(LATEST)
             .map(|c| rows::call_row(c, true, false))
             .collect();

@@ -14,6 +14,7 @@ mod download;
 mod error;
 pub mod family;
 pub mod faxes;
+pub mod hidden;
 pub mod hosts;
 pub mod internet;
 pub mod known;
