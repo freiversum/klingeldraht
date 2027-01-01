@@ -33,6 +33,9 @@ pub struct Sent {
 struct Content {
     /// `None` until the first list: what is there then is not new.
     seen: Option<BTreeSet<String>>,
+    /// New ones the user was told about.
+    #[serde(default)]
+    reported: BTreeSet<String>,
     #[serde(default)]
     sent: Vec<Sent>,
     /// The newest fax when the user closed the hint about keeping them.
@@ -106,12 +109,22 @@ impl Archive {
         // An empty list may only mean that reading it went wrong.
         if !known.is_empty() {
             seen.retain(|k| known.contains(k));
+            self.content.reported.retain(|k| known.contains(k));
         }
         let changed = seen.len() != before;
         if changed {
             self.save()?;
         }
         Ok(faxes().filter(|c| self.is_new(c)).collect())
+    }
+
+    /// Whether the user has to be told, which is the case once.
+    pub fn report(&mut self, call: &Call) -> io::Result<bool> {
+        let first = self.content.reported.insert(key(call));
+        if first {
+            self.save()?;
+        }
+        Ok(first)
     }
 
     pub fn is_new(&self, call: &Call) -> bool {
@@ -239,6 +252,9 @@ mod tests {
         let calls = [fax(2, Kind::Incoming), old];
         let mut archive = Archive::open(&folder);
         assert_eq!(archive.unseen(&calls).unwrap(), [&calls[0]]);
+        assert!(archive.report(&calls[0]).unwrap());
+        let mut archive = Archive::open(&folder);
+        assert!(!archive.report(&calls[0]).unwrap(), "told twice");
         archive.mark(&calls[0], false).unwrap();
         assert!(Archive::open(&folder).unseen(&calls).unwrap().is_empty());
 

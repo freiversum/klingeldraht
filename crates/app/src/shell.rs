@@ -12,6 +12,7 @@ use crate::calls::Calls;
 use crate::config;
 use crate::contacts::Contacts;
 use crate::devices::Devices;
+use crate::duo::Duo;
 use crate::fax::{Faxes, Job};
 use crate::home::Home;
 use crate::internet;
@@ -41,9 +42,9 @@ pub struct Shell {
     home: Home,
     pub calls: Rc<Calls>,
     pub messages: Rc<Messages>,
-    faxes: Faxes,
+    pub faxes: Faxes,
     pub contacts: Rc<Contacts>,
-    devices: Rc<Devices>,
+    pub devices: Rc<Devices>,
     wifi: Wifi,
     internet: internet::Page,
     config: config::Page,
@@ -52,10 +53,10 @@ pub struct Shell {
 impl Shell {
     pub fn new(app: &Rc<App>) -> Self {
         let home = Home::new(app);
-        let calls = Calls::new();
+        let calls = Calls::new(app);
         let messages = Messages::new();
         let faxes = Faxes::new();
-        let contacts = Contacts::new();
+        let contacts = Contacts::new(app);
         let devices = Devices::new();
         let wifi = Wifi::new(app);
         let internet = internet::Page::new(app);
@@ -73,33 +74,46 @@ impl Shell {
         let (missed, unheard, unseen) = (count(), count(), count());
         missed.set_visible(false);
         let stack = gtk::Stack::new();
-        for (icon, title, view) in [
-            ("user-home-symbolic", t("Overview"), &home.view),
-            ("phone-old-symbolic", t("Calls"), &calls.view),
+        let pages: [(&str, String, &gtk::Widget); 9] = [
+            ("user-home-symbolic", t("Overview"), home.view.upcast_ref()),
+            (
+                "phone-old-symbolic",
+                t("Calls"),
+                calls.duo.view.upcast_ref(),
+            ),
             (
                 "audio-input-microphone-symbolic",
                 t("Answering Machine"),
-                &messages.view,
+                messages.view.upcast_ref(),
             ),
-            ("printer-symbolic", t("Fax"), &faxes.view),
+            ("printer-symbolic", t("Fax"), faxes.duo.view.upcast_ref()),
             (
                 "x-office-address-book-symbolic",
                 t("Phone Book"),
-                &contacts.view,
+                contacts.duo.view.upcast_ref(),
             ),
-            ("network-workgroup-symbolic", t("Devices"), &devices.view),
-            ("network-wireless-symbolic", t("Wi-Fi"), &wifi.view),
+            (
+                "network-workgroup-symbolic",
+                t("Devices"),
+                devices.duo.view.upcast_ref(),
+            ),
+            (
+                "network-wireless-symbolic",
+                t("Wi-Fi"),
+                wifi.view.upcast_ref(),
+            ),
             (
                 "network-transmit-receive-symbolic",
                 t("Internet"),
-                &internet.view,
+                internet.view.upcast_ref(),
             ),
             (
                 "preferences-system-symbolic",
                 t("Router Settings"),
-                &config.view,
+                config.view.upcast_ref(),
             ),
-        ] {
+        ];
+        for (icon, title, view) in pages {
             let item = adw::SidebarItem::builder()
                 .icon_name(icon)
                 .title(&title)
@@ -210,6 +224,24 @@ impl Shell {
         }
     }
 
+    /// The pages with a list and what is chosen in it.
+    pub fn duos(&self) -> [&Rc<Duo>; 4] {
+        [
+            &self.calls.duo,
+            &self.faxes.duo,
+            &self.contacts.duo,
+            &self.devices.duo,
+        ]
+    }
+
+    /// Takes away what belongs to the old router.
+    pub fn close(&self) {
+        self.calls.close();
+        self.contacts.close();
+        self.faxes.duo.close();
+        self.devices.duo.close();
+    }
+
     pub fn position(&self) -> u32 {
         self.sidebar.selected()
     }
@@ -280,7 +312,10 @@ impl Shell {
             }
             _ => return,
         };
-        button.set_active(true);
+        // Not behind what was opened from the list.
+        if button.is_mapped() {
+            button.set_active(true);
+        }
     }
 
     pub fn update(&self, state: &State, lists: bool) {

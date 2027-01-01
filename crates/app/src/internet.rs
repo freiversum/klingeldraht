@@ -10,6 +10,7 @@ use gtk::glib;
 use klingeldraht_core::internet::{Carrier, Internet, Line, Rates};
 
 use crate::app::{self, App, State};
+use crate::columns::Columns;
 use crate::rows;
 use crate::text::{self, fill, t};
 use crate::usage::Usage;
@@ -125,7 +126,7 @@ impl Page {
         top.add(&graph.row);
         let addresses = Group::new(&t("Addresses"));
         let line = Group::new(&t("Line"));
-        let content = adw::PreferencesPage::new();
+        let content = Columns::new();
         content.add(&top);
         let vpn = vpn::Group::new(app);
         content.add(&vpn.group);
@@ -138,7 +139,7 @@ impl Page {
         let header = adw::HeaderBar::new();
         header.pack_end(&usage.menu);
         view.add_top_bar(&header);
-        view.set_content(Some(&content));
+        view.set_content(Some(&content.view));
         Self {
             view,
             state,

@@ -68,8 +68,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
   main menu (Ctrl+Q stays), rows either open something or have a button, removing is red,
   links to the browser have a symbol of their own
 - Return confirms harmless questions like a call
+- A large window uses its space: faxes, devices, calls and contacts open next to their
+  list, all other pages have two columns. Next to the calls and the phone book, a new page
+  shows the numbers, calls, messages and faxes of a person
+- In smaller windows, the sidebar stays when a fax or device is open
 
 ### Fixed
 
+- An unread fax was reported again after every start
 - In a narrow window, Return chose *Delete* in questions instead of *Cancel*
 - Ctrl+F opens the search of the event log

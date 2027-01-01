@@ -7,6 +7,7 @@ use adw::prelude::*;
 use klingeldraht_core::service::{self, Monitor};
 
 use crate::app::{App, State};
+use crate::columns::Columns;
 use crate::talks::Talks;
 use crate::text::{self, fill, t};
 use crate::wifi::Guest;
@@ -56,7 +57,7 @@ impl Home {
 
         let calls = List::new(app, &t("Latest Calls"), shell::CALLS);
         let messages = List::new(app, &t("Answering Machine"), shell::MESSAGES);
-        let content = adw::PreferencesPage::new();
+        let content = Columns::new();
         let guest = Guest::new(app);
         let link = |icon: &str, title: String, position: u32| {
             let row = adw::ActionRow::builder()
@@ -92,7 +93,7 @@ impl Home {
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         view.add_top_bar(&banner);
-        view.set_content(Some(&content));
+        view.set_content(Some(&content.view));
         Self {
             view,
             banner,
@@ -186,7 +187,7 @@ impl Home {
             .calls
             .iter()
             .take(LATEST)
-            .map(|c| rows::call_row(c, true))
+            .map(|c| rows::call_row(c, true, false))
             .collect();
         self.calls.show(if calls.is_empty() {
             vec![rows::placeholder(&t("No calls yet"))]

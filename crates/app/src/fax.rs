@@ -12,6 +12,7 @@ use klingeldraht_fax::document::{self, Unreadable};
 use klingeldraht_fax::{Failure, Progress};
 
 use crate::app::{App, spawn};
+use crate::duo::{self, Duo};
 use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, fill, t};
@@ -99,7 +100,7 @@ pub fn pages(count: u32) -> String {
 }
 
 pub struct Faxes {
-    pub view: adw::ToolbarView,
+    pub duo: Rc<Duo>,
     content: adw::PreferencesPage,
     job: adw::PreferencesGroup,
     job_row: adw::ActionRow,
@@ -146,8 +147,9 @@ impl Faxes {
         let pane = Pane::new(&content);
         view.set_content(Some(&pane.view));
         pane.loading();
+        let duo = Duo::new(&t("Fax"), &view, "printer-symbolic", &t("No Fax Selected"));
         Self {
-            view,
+            duo,
             content,
             job,
             job_row,
@@ -187,10 +189,12 @@ impl Faxes {
     }
 
     fn show(&self, groups: Vec<adw::PreferencesGroup>) {
-        rows::clear(&self.content, self.groups.take());
-        for group in &groups {
-            self.content.add(group);
-        }
+        self.duo.refill(|| {
+            rows::clear(&self.content, self.groups.take());
+            for group in &groups {
+                self.content.add(group);
+            }
+        });
         self.groups.replace(groups);
     }
 
@@ -277,8 +281,14 @@ fn row(icon: &str, title: &str, details: &[String]) -> adw::ActionRow {
     row
 }
 
+/// Finds the row of a fax again.
+fn key(action: &str, id: u32) -> String {
+    format!("{action} {id}")
+}
+
 fn open(row: &adw::ActionRow, action: &str, id: u32) {
-    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    duo::set_key(row, &key(action, id));
+    row.add_suffix(&duo::arrow());
     row.set_activatable(true);
     row.set_action_name(Some(action));
     row.set_action_target_value(Some(&id.to_variant()));
@@ -299,6 +309,7 @@ fn received_row(call: &Call, new: bool) -> adw::ActionRow {
     };
     let row = row(icon, &who(call), &details);
     if new {
+        row.add_css_class(duo::UNREAD);
         row.add_suffix(
             &gtk::Label::builder()
                 .label(t("New"))
@@ -347,6 +358,17 @@ fn elsewhere_row(call: &Call) -> adw::ActionRow {
     row
 }
 
+/// A file in a folder from [`scratch`], which goes with it.
+struct Document(PathBuf);
+
+impl Drop for Document {
+    fn drop(&mut self) {
+        if let Some(folder) = self.0.parent() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
 /// A page that shows a document. It starts out empty.
 pub struct Reader {
     pub page: adw::NavigationPage,
@@ -354,7 +376,7 @@ pub struct Reader {
     pages: gtk::Box,
     error: adw::StatusPage,
     save: gtk::Button,
-    file: Rc<RefCell<Option<PathBuf>>>,
+    file: Rc<RefCell<Option<Document>>>,
     shown: Cell<bool>,
 }
 
@@ -429,7 +451,7 @@ impl Reader {
         view.add_top_bar(&header);
         view.set_content(Some(&stack));
         let page = adw::NavigationPage::new(&view, title);
-        let file = Rc::<RefCell<Option<PathBuf>>>::default();
+        let file = Rc::<RefCell<Option<Document>>>::default();
 
         let actions = gio::SimpleActionGroup::new();
         let action = gio::SimpleAction::new("open", None);
@@ -441,7 +463,7 @@ impl Reader {
             let (file, app) = (file.clone(), app.clone());
             move |_, _| {
                 if let Some(file) = &*file.borrow() {
-                    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(file)));
+                    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.0)));
                     launcher.set_always_ask(true);
                     launcher.launch(app.window().as_ref(), gio::Cancellable::NONE, |_| {});
                 }
@@ -450,20 +472,8 @@ impl Reader {
         save.connect_clicked({
             let (file, app, name) = (file.clone(), app.clone(), name.to_owned());
             move |_| {
-                if let Some(file) = file.borrow().clone() {
-                    save_as(&app, file, &name);
-                }
-            }
-        });
-        page.connect_hidden({
-            let file = file.clone();
-            move |page| {
-                // Only when it goes for good, not when a page lies over it.
-                if page.parent().is_none()
-                    && let Some(file) = file.take()
-                    && let Some(folder) = file.parent()
-                {
-                    let _ = std::fs::remove_dir_all(folder);
+                if let Some(file) = &*file.borrow() {
+                    save_as(&app, file.0.clone(), &name);
                 }
             }
         });
@@ -479,6 +489,7 @@ impl Reader {
     }
 
     pub fn fail(&self, text: &str) {
+        self.page.set_tag(Some(duo::FAILED));
         self.error.set_title(text);
         self.stack.set_visible_child_name("error");
     }
@@ -491,7 +502,7 @@ impl Reader {
     /// Shows this document; `file` lies in a folder of its own from
     /// [`scratch`] that goes with the page.
     pub async fn load(&self, file: PathBuf) {
-        self.file.replace(Some(file.clone()));
+        self.file.replace(Some(Document(file.clone())));
         // Saving works even if it cannot be shown.
         self.save.set_sensitive(true);
         let folder = file.parent().expect("a folder").to_owned();
@@ -568,6 +579,12 @@ pub fn file_name(date: Option<chrono::NaiveDateTime>, who: &str) -> String {
 
 /// Opens a received fax: fetches it from the router and marks it as seen.
 pub fn read(app: &Rc<App>, call: Call) {
+    let key = key("app.open-fax", call.id);
+    if app.shows_fax(&key) {
+        // Marked as new, and now read again.
+        app.mark_fax(&call, false);
+        return;
+    }
     let who = who(&call);
     let details: Vec<_> = call.date.map(rows::when).into_iter().collect();
     let menu = gio::Menu::new();
@@ -596,7 +613,7 @@ pub fn read(app: &Rc<App>, call: Call) {
     }
     let name = file_name(call.date, &who);
     let reader = Reader::new(app, &who, &rows::join(&details), &name, &menu);
-    app.push(&reader.page);
+    app.show_fax(&key, &reader.page);
     let wanted = call.clone();
     app.request(
         move |router| async move { router.fax(&wanted).await },
@@ -627,6 +644,10 @@ pub fn read(app: &Rc<App>, call: Call) {
 
 /// Opens a fax that was sent from here.
 pub fn read_sent(app: &Rc<App>, sent: &Sent, document: PathBuf) {
+    let key = key("app.open-sent-fax", sent.id);
+    if app.shows_fax(&key) {
+        return;
+    }
     let details = [
         rows::when(sent.date),
         sent.failure.clone().unwrap_or_else(|| t("Delivered")),
@@ -640,7 +661,7 @@ pub fn read_sent(app: &Rc<App>, sent: &Sent, document: PathBuf) {
     let who = receiver(sent);
     let name = file_name(Some(sent.date), &who);
     let reader = Reader::new(app, &who, &rows::join(&details), &name, &menu);
-    app.push(&reader.page);
+    app.show_fax(&key, &reader.page);
     let copy = || {
         let file = scratch("fax")?.join("fax.pdf");
         std::fs::copy(document, &file)?;

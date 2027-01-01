@@ -13,6 +13,7 @@ use klingeldraht_core::wlan::Network;
 use klingeldraht_core::{Error, Router};
 
 use crate::app::{App, State, spawn};
+use crate::columns::Columns;
 use crate::text::{self, fill, t};
 use crate::{event_log, rows, setup, shell};
 
@@ -47,7 +48,7 @@ impl Shown {
 pub struct Page {
     pub view: adw::ToolbarView,
     app: Rc<App>,
-    content: adw::PreferencesPage,
+    content: Columns,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     shown: RefCell<Shown>,
     /// The list of forwardings is open.
@@ -119,10 +120,10 @@ fn command(
 
 impl Page {
     pub fn new(app: &Rc<App>) -> Self {
-        let content = adw::PreferencesPage::new();
+        let content = Columns::new();
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&content));
+        view.set_content(Some(&content.view));
         let this = Self {
             view,
             app: app.clone(),

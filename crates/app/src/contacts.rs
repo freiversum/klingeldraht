@@ -10,7 +10,9 @@ use klingeldraht_core::phonebook::{Book, Contact, Number};
 use crate::app::App;
 use crate::books;
 use crate::config::{self, Form};
+use crate::duo::{self, Duo};
 use crate::pane::Pane;
+use crate::person::{self, Who};
 use crate::rows;
 use crate::text::{fill, t};
 
@@ -22,7 +24,9 @@ struct Lists {
 }
 
 pub struct Contacts {
-    pub view: adw::ToolbarView,
+    pub duo: Rc<Duo>,
+    app: Rc<App>,
+    person: RefCell<Option<person::Page>>,
     pub search: gtk::ToggleButton,
     entry: gtk::SearchEntry,
     switch: adw::ToggleGroup,
@@ -36,7 +40,7 @@ pub struct Contacts {
 }
 
 impl Contacts {
-    pub fn new() -> Rc<Self> {
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
         let search = rows::search_button();
         let header = adw::HeaderBar::new();
         header.pack_start(
@@ -68,8 +72,16 @@ impl Contacts {
         view.add_top_bar(&switch);
         let pane = Pane::new(&content);
         view.set_content(Some(&pane.view));
+        let duo = Duo::new(
+            &t("Phone Book"),
+            &view,
+            "x-office-address-book-symbolic",
+            &t("No Contact Selected"),
+        );
         let this = Rc::new(Self {
-            view,
+            duo,
+            app: app.clone(),
+            person: RefCell::default(),
             search,
             entry,
             switch,
@@ -91,6 +103,12 @@ impl Contacts {
         this.switch.connect_active_notify(move |_| {
             if let Some(this) = weak.upgrade().filter(|t| !t.filling.get()) {
                 this.fill();
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        this.duo.connect_wide(move || {
+            if let Some(this) = weak.upgrade() {
+                this.fill_list();
             }
         });
         this.fill();
@@ -153,7 +171,7 @@ impl Contacts {
         self.menu.set_menu_model(Some(&menu));
     }
 
-    pub fn update(&self, books: &[Book], contacts: &[Contact], blocked: &[Contact]) {
+    pub fn update(self: &Rc<Self>, books: &[Book], contacts: &[Contact], blocked: &[Contact]) {
         let sorted = |list: &[Contact]| {
             let mut list = list.to_vec();
             // Umlauts sort as the locale has it.
@@ -176,9 +194,55 @@ impl Contacts {
             self.show_books(books);
         }
         self.fill();
+        let person = self.person.borrow();
+        if person.as_ref().is_some_and(|p| !p.renew()) {
+            drop(person);
+            self.close();
+        }
     }
 
-    fn fill(&self) {
+    fn choose(&self, place: rows::Place) {
+        let key = format!("{} {}", place.0, place.1);
+        if self.duo.shows(&key) {
+            return;
+        }
+        let person = person::Page::new(&self.app, Who::Contact(place));
+        self.duo.open(&key, &person.page);
+        self.person.replace(Some(person));
+    }
+
+    pub fn close(&self) {
+        self.person.replace(None);
+        self.duo.close();
+    }
+
+    /// Its numbers are on the page next to the list.
+    fn short_row(self: &Rc<Self>, contact: &Contact, place: rows::Place) -> adw::ActionRow {
+        let details = match &contact.numbers[..] {
+            [number] => format!("{} · {}", kind(number), number.number),
+            numbers => numbers.iter().map(kind).collect::<Vec<_>>().join(", "),
+        };
+        let row = adw::ActionRow::builder()
+            .title(&contact.name)
+            .subtitle(details)
+            .activatable(true)
+            .use_markup(false)
+            .build();
+        duo::set_key(&row, &format!("{} {}", place.0, place.1));
+        let weak = Rc::downgrade(self);
+        row.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.choose(place);
+            }
+        });
+        row
+    }
+
+    fn fill(self: &Rc<Self>) {
+        self.duo.refill(|| self.fill_list());
+    }
+
+    fn fill_list(self: &Rc<Self>) {
         rows::clear(&self.content, self.groups.take());
         self.update_menu();
         let group = adw::PreferencesGroup::new();
@@ -206,8 +270,11 @@ impl Contacts {
                 continue;
             }
             empty = false;
+            let place = contact.book.zip(contact.id).filter(|_| self.duo.is_wide());
             if blocked {
                 group.add(&blocked_row(contact));
+            } else if let Some(place) = place {
+                group.add(&self.short_row(contact, place));
             } else {
                 add_contact(&group, contact);
             }

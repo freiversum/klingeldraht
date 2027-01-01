@@ -7,8 +7,10 @@ use adw::prelude::*;
 use gtk::gio;
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
-use crate::app::State;
+use crate::app::{App, State};
+use crate::duo::{self, Duo};
 use crate::pane::Pane;
+use crate::person::{self, Who};
 use crate::rows;
 use crate::talks::Talks;
 use crate::text::{self, t};
@@ -17,7 +19,9 @@ use crate::text::{self, t};
 const STEP: usize = 60;
 
 pub struct Calls {
-    pub view: adw::ToolbarView,
+    pub duo: Rc<Duo>,
+    app: Rc<App>,
+    person: RefCell<Option<person::Page>>,
     pub search: gtk::ToggleButton,
     entry: gtk::SearchEntry,
     filter: adw::ToggleGroup,
@@ -58,7 +62,7 @@ fn csv<'a>(calls: impl Iterator<Item = &'a Call>) -> String {
 }
 
 impl Calls {
-    pub fn new() -> Rc<Self> {
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
         let search = rows::search_button();
         let header = adw::HeaderBar::new();
         header.pack_start(&search);
@@ -100,8 +104,16 @@ impl Calls {
         view.add_top_bar(&filter);
         let pane = Pane::new(&content);
         view.set_content(Some(&pane.view));
+        let duo = Duo::new(
+            &t("Calls"),
+            &view,
+            "phone-old-symbolic",
+            &t("No Call Selected"),
+        );
         let this = Rc::new(Self {
-            view,
+            duo,
+            app: app.clone(),
+            person: RefCell::default(),
             search,
             entry,
             filter,
@@ -126,6 +138,12 @@ impl Calls {
             if let Some(this) = weak.upgrade() {
                 this.limit.set(STEP);
                 this.fill();
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        this.duo.connect_wide(move || {
+            if let Some(this) = weak.upgrade() {
+                this.fill_list();
             }
         });
         this.fill();
@@ -157,6 +175,9 @@ impl Calls {
         calls.sort_by_key(|c| std::cmp::Reverse(c.date));
         self.calls.replace(Some(calls));
         self.fill();
+        if let Some(person) = &*self.person.borrow() {
+            person.renew();
+        }
     }
 
     /// The calls that search and filter leave, as a table for other programs.
@@ -185,7 +206,45 @@ impl Calls {
         )
     }
 
+    /// Shows the person next to the list, or in its place.
+    fn choose(&self, key: &str, number: &str, name: Option<&str>) {
+        if self.duo.shows(key) {
+            return;
+        }
+        let who = Who::Number(number.to_owned(), name.map(Into::into));
+        let person = person::Page::new(&self.app, who);
+        self.duo.open(key, &person.page);
+        self.person.replace(Some(person));
+    }
+
+    pub fn close(&self) {
+        self.person.replace(None);
+        self.duo.close();
+    }
+
+    fn row(self: &Rc<Self>, call: &Call) -> adw::ActionRow {
+        let wide = self.duo.is_wide();
+        let row = rows::call_row(call, false, wide);
+        if let Some(number) = call.number.clone().filter(|_| wide) {
+            // The archive has calls of more than one router, with equal ids.
+            let key = format!("{} {}", call.id, call.date.unwrap_or_default());
+            duo::set_key(&row, &key);
+            row.set_activatable(true);
+            let (weak, name) = (Rc::downgrade(self), call.name.clone());
+            row.connect_activated(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.choose(&key, &number, name.as_deref());
+                }
+            });
+        }
+        row
+    }
+
     fn fill(self: &Rc<Self>) {
+        self.duo.refill(|| self.fill_list());
+    }
+
+    fn fill_list(self: &Rc<Self>) {
         rows::clear(&self.content, self.groups.take());
         let mut groups = Vec::new();
         let calls = self.calls.borrow();
@@ -218,7 +277,7 @@ impl Calls {
                 );
             }
             if let Some(group) = groups.last() {
-                group.add(&rows::call_row(call, false));
+                group.add(&self.row(call));
             }
         }
         if found.peek().is_some() {

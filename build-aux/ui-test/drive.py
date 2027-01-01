@@ -91,7 +91,7 @@ def press_in_dialog(name):
 
 def action(name, parameter=None):
     bus.call_sync(APP, "/" + APP.replace(".", "/"), "org.gtk.Actions", "Activate",
-                  GLib.Variant("(sava{sv})", (name, [parameter] if parameter else [], {})), None, 0, 5000, None)
+                  GLib.Variant("(sava{sv})", (name, [] if parameter is None else [parameter], {})), None, 0, 5000, None)
 
 
 def focused():
@@ -605,6 +605,106 @@ def start():
     press_in_dialog("Trennen")
     until(lambda: not os.listdir(cache), "still kept")
     ok("forgets what the router said")
+    action("quit")
+    app.wait(5)
+
+
+def chosen():
+    """The rows that stand out, without those of the sidebar."""
+    found = [n for n in nodes() if n.get_role_name() == "list item" and showing(n)
+             and n.get_state_set().contains(Atspi.StateType.SELECTED)]
+    return [n.get_name() for n in found][1:]
+
+
+def wide():
+    """A large window: what is chosen stands next to the list."""
+    action("maximize", GLib.Variant("b", True))
+    time.sleep(0.8)
+    shot("130-overview")
+    go("Anrufe")
+    see("Nachrichten und Faxe")
+    node("Anrufen", "button")
+    shot("131-calls")
+    open_row("Marlene Vogt")
+    until(lambda: chosen() == ["Marlene Vogt"], f"chosen {chosen()}")
+    shot("132-person")
+    go("Telefonbuch")
+    see("Letzte Anrufe")
+    shot("133-contacts")
+    open_row("Jonas Albrecht")
+    see("Rufnummern")
+    shot("134-contact")
+    action("search")
+    time.sleep(0.5)
+    for letter in "lindner":
+        key(ord(letter))
+    gone("Alle (Rundruf)")
+    see("Rufnummern")
+    key(0xFF1B)
+    go("Geräte")
+    see("Internet erlauben")
+    assert len(chosen()) == 1, chosen()
+    open_row("Tablet Ida")
+    see("1:24 von 2:00 Stunden")
+    see("Arbeitszimmer-PC")
+    time.sleep(0.5)
+    shot("135-devices")
+    press("Mesh")
+    time.sleep(0.5)
+    shot("136-mesh")
+    press("Liste")
+    action("quit")
+    app.wait(5)
+
+
+def wide_faxes():
+    """Nothing is read unasked, and nothing gets lost in a smaller window."""
+    global app
+    action("maximize", GLib.Variant("b", True))
+    since = len(notes())
+    fake.write("fax\n")
+    note("AddNotification", "Fax von Marlene Vogt", since)
+    go("Fax")
+    see("Kein Fax ausgewählt")
+    see("Neu")
+    time.sleep(0.6)
+    see("Neu")
+    shot("137-fax-new")
+    open_row("Marlene Vogt")
+    until(lambda: any(r == "image" and n.startswith("Seite 1") for r, n in texts()), "no page")
+    gone("Neu")
+    until(lambda: chosen() == ["Marlene Vogt"], f"chosen {chosen()}")
+    shot("138-fax")
+    for name, number in (("Anrufbeantworter", 139), ("WLAN", 140), ("Internet", 141), ("Box-Einstellungen", 142)):
+        go(name)
+        time.sleep(0.5)
+        shot(f"{number}-page")
+
+    # Smaller again: what the user opened stays, and the list is behind it.
+    go("Fax")
+    action("maximize", GLib.Variant("b", False))
+    time.sleep(1)
+    shot("143-smaller")
+    press("Zurück")
+    see("Empfangen")
+    assert not chosen(), chosen()
+    shot("144-list")
+    go("Anrufe")
+    time.sleep(0.5)
+    shot("145-calls")
+
+    # A new fax that nobody has read is no news after the next start.
+    action("unread-fax", GLib.Variant("u", 7))
+    see("Als neu markiert")
+    action("quit")
+    app.wait(5)
+    since = len(notes())
+    app = subprocess.Popen([binary])
+    go("Fax")
+    see("Neu")
+    time.sleep(1)
+    assert not any("Fax von" in json.dumps(n, ensure_ascii=False) for n in notes()[since:]), notes()[since:]
+    ok("reports a fax once")
     action("quit")
     app.wait(5)
 
@@ -1376,11 +1476,14 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE"))):
     pages()
     shortcuts()
     action("quit")
     app.wait(5)
+    sys.exit()
+if os.environ.get("WIDE"):
+    wide() if os.environ["WIDE"] == "1" else wide_faxes()
     sys.exit()
 if os.environ.get("PHONE"):
     phone()

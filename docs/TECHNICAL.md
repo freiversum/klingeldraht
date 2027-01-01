@@ -21,6 +21,12 @@
 - `App::ask` chooses *Cancel* on Return, `App::offer` the action. Use `offer` only for what
   harms nobody. The tests check the focus, libadwaita moves it in narrow windows.
 - `rows::add_keys` and `text::with_key` choose the access keys, translators need not.
+- From 1120 sp on, the window is wide. A page with a list is a `Duo` (`duo.rs`): an
+  `AdwNavigationSplitView` with the list and what is chosen in it. Rows that open
+  something get a key, fill the list inside of `Duo::refill`. It opens the first row by
+  itself, but not one with the class `unread`, because opening marks a fax as read.
+- All other pages are `Columns` (`columns.rs`): groups in two columns from 860 px on, in
+  the order they were added, and like `AdwPreferencesPage` below that.
 - Use `add_css_class` for an `AdwButtonRow`: setting all classes drops its own.
 
 ## Build and test
@@ -49,6 +55,8 @@ JOIN=1 build-aux/ui-test/run.sh    # report of a new device
 START=1 build-aux/ui-test/run.sh   # what is there before the router answers
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
 PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
+WIDE=1 build-aux/ui-test/run.sh   # large window: people and devices, with DARK=1 dark
+WIDE=2 build-aux/ui-test/run.sh   # large window: faxes, two columns, getting smaller
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
 SHOTS=1 build-aux/ui-test/run.sh   # English screenshots for the README
 ```

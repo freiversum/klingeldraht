@@ -8,11 +8,12 @@ use chrono::{Local, NaiveDate, NaiveDateTime};
 use gtk::{gio, glib};
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
+use crate::columns::Groups;
 use crate::text::{self, fill, t};
 
-pub fn clear(page: &adw::PreferencesPage, groups: Vec<adw::PreferencesGroup>) {
+pub fn clear(page: &impl Groups, groups: Vec<adw::PreferencesGroup>) {
     for group in groups {
-        page.remove(&group);
+        page.take_out(&group);
     }
 }
 
@@ -279,7 +280,8 @@ pub fn call_kind(call: &Call) -> (&'static str, String) {
     }
 }
 
-pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
+/// `short` leaves out what is right next to it, see [`crate::person`].
+pub fn call_row(call: &Call, with_day: bool, short: bool) -> adw::ActionRow {
     let (icon, kind) = call_kind(call);
     let title = call
         .name
@@ -287,7 +289,7 @@ pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
         .or_else(|| call.number.clone())
         .unwrap_or_else(|| t("Withheld number"));
     let mut details = vec![kind];
-    if call.name.is_some() {
+    if call.name.is_some() && !short {
         details.extend(call.number.clone());
     }
     if call.minutes > 0 && call.medium == Medium::Voice {
@@ -306,7 +308,7 @@ pub fn call_row(call: &Call, with_day: bool) -> adw::ActionRow {
         .use_markup(false)
         .build();
     row.add_prefix(&gtk::Image::from_icon_name(icon));
-    if let Some(number) = &call.number {
+    if let Some(number) = call.number.as_ref().filter(|_| !short) {
         add_number_actions(&row, number, call.name.as_deref(), None);
     }
     row

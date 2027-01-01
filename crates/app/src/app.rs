@@ -1,7 +1,7 @@
 //! The process: one background service, and a window when wanted.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::process::Command as Program;
 use std::rc::Rc;
@@ -31,6 +31,7 @@ use klingeldraht_fax::Progress;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::dial::{self, Dialing};
+use crate::duo::Duo;
 use crate::fax_send::{self, Draft, News, Order, Preset};
 use crate::music::Music;
 use crate::phone::{self, Phone};
@@ -268,8 +269,6 @@ pub struct App {
     missed: RefCell<Missed>,
     music: Rc<Music>,
     dial_turn: Cell<u32>,
-    /// Faxes that were reported since the start.
-    reported: RefCell<HashSet<u32>>,
     sending: RefCell<Option<Sending>>,
     /// While they are open.
     preferences: RefCell<Option<Preferences>>,
@@ -329,7 +328,6 @@ impl App {
             missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
             music: Rc::default(),
             dial_turn: Cell::default(),
-            reported: RefCell::default(),
             sending: RefCell::default(),
             preferences: RefCell::default(),
             closing: Cell::default(),
@@ -353,6 +351,7 @@ impl App {
         }
         self.add_actions();
         crate::phone_window::style();
+        crate::duo::style();
         #[cfg(debug_assertions)]
         {
             shot(&self.application);
@@ -816,7 +815,8 @@ impl App {
                 }
                 app.refresh_network();
                 let page = app.device.borrow().clone();
-                if let Some(page) = page {
+                // Not for one that a list covers.
+                if let Some(page) = page.filter(|p| p.page.is_mapped()) {
                     page.load(app);
                 }
                 app.load_mesh();
@@ -985,26 +985,53 @@ impl App {
     }
 
     fn open_device(self: &Rc<Self>, mac: &str) {
-        self.show();
-        if self.access.borrow().is_none() || self.window.borrow().is_none() {
+        self.reveal(shell::DEVICES);
+        if self.access.borrow().is_none() {
             return;
         }
-        self.open(shell::DEVICES);
+        let Some(duo) = self.duo(|s| &s.devices.duo) else {
+            return;
+        };
+        if duo.shows(mac) {
+            return;
+        }
         let page = device::Page::open(self, mac);
         if let Some(window) = &*self.window.borrow() {
             window.navigation.pop_to_page(&window.shell.page);
         }
-        page.page.connect_hidden({
-            let app = self.clone();
-            move |gone| {
-                let mut open = app.device.borrow_mut();
-                if open.as_ref().is_some_and(|p| p.page == *gone) {
-                    *open = None;
-                }
-            }
-        });
-        self.push(&page.page);
+        duo.open(mac, &page.page);
         self.device.replace(Some(page));
+    }
+
+    fn duo(&self, pick: impl Fn(&Shell) -> &Rc<Duo>) -> Option<Rc<Duo>> {
+        self.window
+            .borrow()
+            .as_ref()
+            .map(|w| pick(&w.shell).clone())
+    }
+
+    /// Goes to the page, unless a list there opens its first row by itself:
+    /// the window must not come up for that.
+    fn reveal(self: &Rc<Self>, position: u32) {
+        let auto = self
+            .window
+            .borrow()
+            .as_ref()
+            .is_some_and(|w| w.shell.duos().iter().any(|d| d.is_auto()));
+        if !auto {
+            self.show();
+            self.open(position);
+        }
+    }
+
+    pub fn shows_fax(&self, key: &str) -> bool {
+        self.duo(|s| &s.faxes.duo).is_some_and(|d| d.shows(key))
+    }
+
+    pub fn show_fax(&self, key: &str, page: &adw::NavigationPage) {
+        if let Some(duo) = self.duo(|s| &s.faxes.duo) {
+            duo.open(key, page);
+        }
     }
 
     /// From the notification, so there may be no window to answer in.
@@ -1897,8 +1924,12 @@ impl App {
         match archive.unseen(&data.calls) {
             Ok(unseen) => {
                 for call in unseen {
-                    if self.reported.borrow_mut().insert(call.id) && settings::notify().faxes {
-                        notify::fax(&self.application, call);
+                    match archive.report(call) {
+                        Ok(true) if settings::notify().faxes => {
+                            notify::fax(&self.application, call);
+                        }
+                        Ok(_) => {}
+                        Err(e) => eprintln!("klingeldraht: list of faxes: {e}"),
                     }
                     // Nothing to open that would make it an old one.
                     if faxes::is_lost(call)
@@ -2018,6 +2049,25 @@ impl App {
         ));
         narrow.add_setter(&shell.split, "collapsed", Some(&true.to_value()));
         window.add_breakpoint(narrow);
+        // Room for the sidebar, a list and what is chosen in it.
+        let wide = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MinWidth,
+            1120.0,
+            adw::LengthUnit::Sp,
+        ));
+        for duo in shell.duos() {
+            wide.add_setter(&duo.view, "collapsed", Some(&false.to_value()));
+        }
+        for (on, signal) in [(true, "apply"), (false, "unapply")] {
+            let messages = shell.messages.clone();
+            wide.connect_local(signal, false, move |_| {
+                let messages = messages.clone();
+                // Not while the window hands out its space.
+                glib::idle_add_local_once(move || messages.set_wide(on));
+                None
+            });
+        }
+        window.add_breakpoint(wide);
         window.connect_is_active_notify({
             let app = self.clone();
             move |_| app.look_at_calls()
@@ -2196,8 +2246,7 @@ impl App {
                 app.open(shell::FAX);
             }),
             entry("open-fax", Some("u"), |app, target| {
-                app.show();
-                app.open(shell::FAX);
+                app.reveal(shell::FAX);
                 if let Some(call) = app.fax_call(target).filter(|c| c.path.is_some()) {
                     fax::read(app, call);
                 }
@@ -2512,8 +2561,8 @@ impl App {
                     eprintln!("klingeldraht: list of faxes: {e}");
                 }
                 app.refresh_faxes();
-                if let Some(window) = &*app.window.borrow() {
-                    window.navigation.pop_to_page(&window.shell.page);
+                if let Some(duo) = app.duo(|s| &s.faxes.duo) {
+                    duo.close();
                 }
                 app.toast(&t("Fax deleted"));
             },
@@ -2779,6 +2828,7 @@ impl App {
         self.refresh(true);
         if let Some(window) = &*self.window.borrow() {
             window.shell.messages.stop();
+            window.shell.close();
             window.navigation.replace(&[setup::login(self)]);
         }
     }
@@ -2840,7 +2890,15 @@ fn shot(application: &adw::Application) {
             });
         })
         .build();
-    application.add_action_entries([action]);
+    let maximize = gio::ActionEntry::builder("maximize")
+        .parameter_type(Some(glib::VariantTy::BOOLEAN))
+        .activate(|a: &adw::Application, _, on| {
+            if let Some(window) = a.active_window() {
+                window.set_maximized(on.and_then(glib::Variant::get) == Some(true));
+            }
+        })
+        .build();
+    application.add_action_entries([action, maximize]);
 }
 
 /// For the test: rows of a list have no action that assistive technology

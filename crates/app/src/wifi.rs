@@ -7,6 +7,7 @@ use adw::prelude::*;
 use klingeldraht_core::wlan::{self, Band, Network, Wps};
 
 use crate::app::{App, State};
+use crate::columns::Columns;
 use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, t};
@@ -115,13 +116,13 @@ impl Wifi {
         button.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let join = adw::PreferencesGroup::builder().visible(false).build();
         join.add(&button);
-        let content = adw::PreferencesPage::new();
+        let content = Columns::new();
         content.add(&guest_group);
         content.add(&own);
         content.add(&join);
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        let pane = Pane::new(&content);
+        let pane = Pane::new(&content.view);
         view.set_content(Some(&pane.view));
         pane.loading();
         Self {

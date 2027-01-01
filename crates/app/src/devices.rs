@@ -10,6 +10,7 @@ use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::wlan::Band;
 
 use crate::app::State;
+use crate::duo::{self, Duo};
 use crate::pane::Pane;
 use crate::text::{self, fill, t};
 use crate::{rows, wifi};
@@ -47,7 +48,7 @@ struct Shown {
 }
 
 pub struct Devices {
-    pub view: adw::ToolbarView,
+    pub duo: Rc<Duo>,
     pub search: gtk::ToggleButton,
     entry: gtk::SearchEntry,
     switch: adw::ToggleGroup,
@@ -144,8 +145,14 @@ impl Devices {
         view.add_top_bar(&switch);
         let pane = Pane::new(&content);
         view.set_content(Some(&pane.view));
+        let duo = Duo::new(
+            &t("Devices"),
+            &view,
+            "network-workgroup-symbolic",
+            &t("No Device Selected"),
+        );
         let this = Rc::new(Self {
-            view,
+            duo,
             search,
             entry,
             switch,
@@ -286,6 +293,10 @@ impl Devices {
     }
 
     fn fill(&self) {
+        self.duo.refill(|| self.fill_list());
+    }
+
+    fn fill_list(&self) {
         rows::clear(&self.content, self.groups.take());
         let mut groups: Vec<adw::PreferencesGroup> = Vec::new();
         let mut list = Vec::new();
@@ -396,10 +407,11 @@ impl Row {
             .build();
         row.add_suffix(&speed);
         if let Some(mac) = &head.page {
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            row.add_suffix(&duo::arrow());
             row.set_activatable(true);
             row.set_action_name(Some("app.device"));
             row.set_action_target_value(Some(&mac.to_variant()));
+            duo::set_key(&row, mac);
         }
         let this = Self {
             row,
@@ -446,10 +458,11 @@ impl Row {
                         .build(),
                 );
             }
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            row.add_suffix(&duo::arrow());
             row.set_activatable(true);
             row.set_action_name(Some("app.device"));
             row.set_action_target_value(Some(&mac.to_variant()));
+            duo::set_key(&row, mac);
         } else if let Some(ip) = &host.ip {
             // Without a hardware address, the router can do nothing for it.
             let menu = gio::Menu::new();

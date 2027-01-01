@@ -9,25 +9,29 @@ use gtk::{gio, glib};
 use klingeldraht_core::messages::{Machine, Message};
 
 use crate::app::App;
+use crate::columns::Columns;
 use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, fill, t};
 
 pub struct Messages {
     pub view: adw::ToolbarView,
-    content: adw::PreferencesPage,
+    content: Columns,
     pane: Pane,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
+    /// In two columns, a single list is cut in half.
+    wide: Cell<bool>,
+    shown: RefCell<(Vec<Machine>, Vec<Message>)>,
     player: Rc<Player>,
 }
 
 impl Messages {
     pub fn new() -> Rc<Self> {
-        let content = adw::PreferencesPage::new();
+        let content = Columns::new();
         let player = Player::new();
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        let pane = Pane::new(&content);
+        let pane = Pane::new(&content.view);
         view.set_content(Some(&pane.view));
         view.add_bottom_bar(&player.bar);
         view.set_bottom_bar_style(adw::ToolbarStyle::RaisedBorder);
@@ -36,6 +40,8 @@ impl Messages {
             content,
             pane,
             groups: RefCell::default(),
+            wide: Cell::default(),
+            shown: RefCell::default(),
             player,
         });
         this.pane.loading();
@@ -50,7 +56,17 @@ impl Messages {
         self.groups.replace(groups);
     }
 
+    pub fn set_wide(&self, wide: bool) {
+        self.wide.set(wide);
+        let (machines, messages) = self.shown.borrow().clone();
+        // Before the first answer, there is nothing to arrange.
+        if !machines.is_empty() {
+            self.update(&machines, &messages);
+        }
+    }
+
     pub fn update(&self, machines: &[Machine], messages: &[Message]) {
+        self.shown.replace((machines.to_vec(), messages.to_vec()));
         if machines.is_empty() {
             self.show(Vec::new());
             self.pane.empty(
@@ -79,6 +95,23 @@ impl Messages {
             return;
         }
         self.pane.content();
+        if let ([machine], true, 2..) = (machines, self.wide.get(), messages.len()) {
+            let groups: Vec<_> = messages
+                .chunks(messages.len().div_ceil(2))
+                .map(|half| {
+                    let group = adw::PreferencesGroup::new();
+                    for message in half {
+                        group.add(&row(message, true));
+                    }
+                    group
+                })
+                .collect();
+            if !machine.enabled {
+                groups[0].set_description(Some(&t("Switched off")));
+            }
+            self.show(groups);
+            return;
+        }
         let groups = machines
             .iter()
             .map(|machine| {
