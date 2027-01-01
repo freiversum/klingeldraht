@@ -512,7 +512,11 @@ def devices():
     shot("66-offline")
     press("Zurück")
 
-    # What was there at first is not new, also after a restart.
+
+def new_device():
+    """What was there at first is not new, also after a restart."""
+    go("Geräte")
+    see("Arbeitszimmer-PC")
     press("Schließen")
     until(lambda: not texts(), "window still there")
     assert not any("Neues Gerät" in json.dumps(n, ensure_ascii=False) for n in notes())
@@ -550,6 +554,59 @@ def shortcuts():
     shot("13-shortcuts")
     key(0xFF1B)
     time.sleep(0.5)
+
+
+def start():
+    """What the router said last is there before it answers again."""
+    global app
+    cache = os.environ["XDG_CACHE_HOME"] + "/klingeldraht/router"
+    enabled = lambda n: n.get_state_set().contains(Atspi.StateType.SENSITIVE)
+    go("Geräte")
+    see("Arbeitszimmer-PC")
+    until(lambda: len(os.listdir(cache)) == 3, "not kept")
+    for name in os.listdir(cache):
+        assert os.stat(f"{cache}/{name}").st_mode & 0o77 == 0, name
+    action("quit")
+    app.wait(5)
+
+    fake.write("missed 02214710277\npause\n")
+    time.sleep(0.3)
+    app = subprocess.Popen([binary])
+    see("Letzte Anrufe")
+    assert "Wird geladen …" not in [n for _, n in texts()], texts()
+    shot("120-start")
+    for page, text in (("Anrufe", "Eingehend · 01713920021 · 4 Min."), ("Telefonbuch", "Jonas Albrecht"), ("Geräte", "Arbeitszimmer-PC"), ("WLAN", "Gastzugang"), ("Internet", "IPv4-Adresse")):
+        go(page)
+        see(text)
+    go("Anrufbeantworter")
+    assert not enabled(node("Abspielen", "button")), "an old entry can be played"
+    shot("121-start-messages")
+    fake.write("resume\n")
+    until(lambda: enabled(node("Abspielen", "button")), "stays disabled")
+    ok("old entries cannot be changed")
+    go("Anrufe")
+    see("02214710277")
+
+    # Away from home, the calls stay, but nobody knows who is connected.
+    action("quit")
+    app.wait(5)
+    fake.write("quit\n")
+    time.sleep(0.5)
+    app = subprocess.Popen([binary])
+    go("Geräte")
+    see("Keine Geräte")
+    go("Anrufe")
+    see("02214710277")
+    go("Übersicht")
+    shot("122-away")
+    action("forget")
+    see("Verbindung zur Box trennen?")
+    careful()
+    press_in_dialog("Trennen")
+    until(lambda: not os.listdir(cache), "still kept")
+    ok("forgets what the router said")
+    action("quit")
+    app.wait(5)
 
 
 def open_row(title):
@@ -1319,7 +1376,7 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "VPN", "PHONE", "BOOKS", "LINE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE"))):
     pages()
     shortcuts()
     action("quit")
@@ -1344,6 +1401,14 @@ if os.environ.get("VPN"):
     vpn()
     action("quit")
     app.wait(5)
+    sys.exit()
+if os.environ.get("JOIN"):
+    new_device()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("START"):
+    start()
     sys.exit()
 if os.environ.get("CALLING"):
     action("dial", GLib.Variant("(ss)", ("03023125014", "Praxis Dr. Lindner")))

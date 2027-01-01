@@ -44,7 +44,9 @@ ACTIONS=1 build-aux/ui-test/run.sh # block, delete, search
 CALLING=1 build-aux/ui-test/run.sh # dial, hang up, current calls, phone links
 FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
-DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls, new devices
+DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls
+JOIN=1 build-aux/ui-test/run.sh    # report of a new device
+START=1 build-aux/ui-test/run.sh   # what is there before the router answers
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
 PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
@@ -184,6 +186,19 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - An import leaves out a contact if one with the same name already has all its numbers.
 - `BOOKS=1 build-aux/ui-test/run.sh` uses the real Evolution Data Server with an invented
   contact in a session of its own, so it has to be installed for the test.
+
+## What is there at the start
+
+- The last answers of the router are kept in `~/.cache/klingeldraht/router`: calls,
+  messages (not the recordings), phone books, devices, networks, and the internet
+  connection with its address. Only you can read the files, but they are not encrypted.
+  They hold no passwords, belong to one login, and go when you disconnect from the router.
+- Pages show them until the router answers. Until then, actions that name an entry by its
+  place in a list are off (`PLACED` in `app.rs`), because the list may have moved.
+- Settings of the router are not kept for the same reason. They are read as soon as the
+  window opens.
+- If the router does not answer, calls and contacts stay. Devices and networks do not,
+  nobody knows who is connected.
 
 ## Data usage and outages
 

@@ -5,14 +5,14 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::hosts::{Host, Link, Radio};
 use crate::wlan::Band;
 
 /// The router itself, a repeater or the like.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Station {
     pub name: String,
     pub model: String,
@@ -25,7 +25,7 @@ pub struct Station {
     pub uplink: Option<Uplink>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uplink {
     /// The position of the station on the other end.
     pub to: usize,
@@ -35,7 +35,7 @@ pub struct Uplink {
     pub speed: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mesh {
     /// The master first, those that cannot be reached last.
     pub stations: Vec<Station>,
@@ -43,7 +43,7 @@ pub struct Mesh {
     places: BTreeMap<String, Place>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Place {
     station: usize,
     radio: Option<Radio>,

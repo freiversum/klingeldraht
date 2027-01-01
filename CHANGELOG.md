@@ -62,6 +62,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- After the start, the pages show what the router said last, and refresh it in the
+  background. Calls and phone books can be read away from home, too
 - The interface follows the GNOME guidelines more closely: *Quit* is no longer in the
   main menu (Ctrl+Q stays), rows either open something or have a button, removing is red,
   links to the browser have a symbol of their own

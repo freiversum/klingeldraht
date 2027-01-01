@@ -1,6 +1,7 @@
 //! The internet connection. The router tells its state without a login, by
 //! UPnP IGD.
 
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -8,7 +9,7 @@ use tr064::Arguments;
 
 use crate::{Endpoint, Error, Router};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Carrier {
     Dsl,
     Fiber,
@@ -21,7 +22,7 @@ pub enum Carrier {
 }
 
 /// What rarely changes.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Internet {
     pub connected: bool,
     pub uptime: Duration,
@@ -43,7 +44,7 @@ pub struct Rates {
 }
 
 /// The quality of the line, as far as the router tells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Line {
     /// In thousandths of dBm.
     Fiber { received: i32, sent: i32 },

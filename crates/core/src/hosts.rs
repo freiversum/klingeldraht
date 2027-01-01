@@ -2,8 +2,9 @@
 
 use crate::wlan::{Band, Network};
 use crate::{Error, xml};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Link {
     Ethernet,
     Wireless,
@@ -11,7 +12,7 @@ pub enum Link {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Host {
     pub name: String,
     pub ip: Option<String>,
@@ -37,7 +38,7 @@ pub struct Host {
 }
 
 /// What the parental controls make of a device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Internet {
     /// Blocked by hand, regardless of the profile.
     pub blocked: bool,
@@ -47,7 +48,7 @@ pub struct Internet {
     pub editable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Radio {
     pub band: Band,
     /// In percent.

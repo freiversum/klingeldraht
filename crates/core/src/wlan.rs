@@ -1,8 +1,9 @@
 //! The wireless networks of the router.
 
+use serde::{Deserialize, Serialize};
 use tr064::Arguments;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Band {
     Ghz2,
     Ghz5,
@@ -10,7 +11,7 @@ pub enum Band {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Network {
     /// The number of the service on the router.
     pub index: u32,

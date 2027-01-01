@@ -1,6 +1,7 @@
 //! What runs in the background: follows the call monitor and puts names to
 //! the numbers.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,7 +71,7 @@ pub enum Notice {
 }
 
 /// What was read from the router.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Data {
     pub model: String,
     /// Newest first.

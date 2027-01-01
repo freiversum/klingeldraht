@@ -169,17 +169,19 @@ pub fn row(message: &Message, manage: bool) -> adw::ActionRow {
         .use_markup(false)
         .build();
     let target = (message.machine, message.index).to_variant();
-    row.add_prefix(
-        &gtk::Button::builder()
-            .icon_name("media-playback-start-symbolic")
-            .tooltip_text(t("Play"))
-            .valign(gtk::Align::Center)
-            .css_classes(["flat", "circular"])
-            .sensitive(message.path.is_some())
-            .action_name("app.play-message")
-            .action_target(&target)
-            .build(),
-    );
+    let play = gtk::Button::builder()
+        .icon_name("media-playback-start-symbolic")
+        .tooltip_text(t("Play"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular"])
+        .sensitive(message.path.is_some())
+        .build();
+    // The action decides whether it can be pressed from now on.
+    if message.path.is_some() {
+        play.set_action_target_value(Some(&target));
+        play.set_action_name(Some("app.play-message"));
+    }
+    row.add_prefix(&play);
     if message.new {
         row.add_suffix(
             &gtk::Label::builder()

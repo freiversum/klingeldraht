@@ -95,6 +95,8 @@ struct Inner {
     /// What was typed during calls, and how many packets of sound came in.
     keys: Mutex<String>,
     sound: Mutex<usize>,
+    /// Nothing is answered while this is set.
+    paused: AtomicBool,
     /// Added to each piece of sound of a fax.
     pace: std::time::Duration,
 }
@@ -131,6 +133,17 @@ impl Drop for FakeBox {
             task.abort();
         }
     }
+}
+
+async fn pause(
+    State(state): State<Shared>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    while state.paused.load(Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    next.run(request).await
 }
 
 impl FakeBox {
@@ -209,6 +222,7 @@ impl FakeBox {
             orders,
             keys: Mutex::default(),
             sound: Mutex::default(),
+            paused: AtomicBool::default(),
             pace: std::time::Duration::from_millis(pace),
         });
         let app = Router::new()
@@ -218,6 +232,7 @@ impl FakeBox {
             .route("/igdupnp/control/{service}", post(igd_control))
             .route("/config.export", get(backup))
             .route("/{list}", get(list))
+            .layer(axum::middleware::from_fn_with_state(state.clone(), pause))
             .with_state(state.clone());
 
         let bind =
@@ -300,6 +315,11 @@ impl FakeBox {
 
     pub fn hang_up_dialled(&self) -> usize {
         hang_up_dialled(&self.state)
+    }
+
+    /// Lets all questions wait, like a slow router.
+    pub fn pause(&self, pause: bool) {
+        self.state.paused.store(pause, Relaxed);
     }
 
     /// Somebody deletes the list of calls.

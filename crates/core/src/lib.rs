@@ -5,6 +5,7 @@
 
 pub mod access;
 pub mod archive;
+pub mod cache;
 pub mod calls;
 pub mod config;
 pub mod desk;

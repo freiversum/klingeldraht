@@ -1,12 +1,13 @@
 //! Phone books and looking up names.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use roxmltree::Node;
 
 use crate::{Error, calls::Call, number::Region, xml};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contact {
     /// The phone book it is in.
     pub book: Option<u32>,
@@ -15,7 +16,7 @@ pub struct Contact {
     pub numbers: Vec<Number>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Number {
     /// `home`, `mobile`, `work`, `intern`, `fax_work`, …
     pub kind: String,
@@ -23,7 +24,7 @@ pub struct Number {
 }
 
 /// A phone book of the router.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
     pub id: u32,
     pub name: String,

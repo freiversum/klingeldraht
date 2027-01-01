@@ -372,7 +372,12 @@ pub fn scratch(name: &str) -> std::io::Result<PathBuf> {
 
 /// A crash may have left documents behind.
 pub fn clear_scratch() {
-    let _ = std::fs::remove_dir_all(glib::user_cache_dir().join("klingeldraht"));
+    let folder = glib::user_cache_dir().join("klingeldraht");
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_name() != crate::app::CACHE {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 impl Reader {

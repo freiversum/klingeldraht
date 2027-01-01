@@ -1,7 +1,9 @@
 //! Comparing phone numbers written in different ways.
 
+use serde::{Deserialize, Serialize};
+
 /// Where the line is, so that local numbers can be completed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Region {
     /// Without prefix, for example `49`.
     pub country: String,

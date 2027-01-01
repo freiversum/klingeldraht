@@ -23,7 +23,7 @@ async fn main() -> std::io::Result<()> {
     );
     println!("Log in as jonas with {PASSWORD}");
     println!(
-        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, \"forget\" to delete the list of calls, \"offline\", \"online\" and \"traffic\" for the internet, an empty line to hang up. Ctrl+D ends."
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, \"forget\" to delete the list of calls, \"pause\" and \"resume\" for a router that does not answer, \"offline\", \"online\" and \"traffic\" for the internet, an empty line to hang up. \"quit\" or Ctrl+D ends."
     );
     let mut lines = BufReader::new(stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -66,6 +66,11 @@ async fn main() -> std::io::Result<()> {
                 fake.add_traffic(3_000_000_000);
                 0
             }
+            "pause" | "resume" => {
+                fake.pause(line.trim() == "pause");
+                0
+            }
+            "quit" => return Ok(()),
             "forget" => {
                 fake.forget();
                 0

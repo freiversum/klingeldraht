@@ -12,12 +12,13 @@ use adw::prelude::*;
 use chrono::Local;
 use gtk::{gio, glib};
 use klingeldraht_core::archive::Archive as CallArchive;
+use klingeldraht_core::cache::{Cache, Home, Kept};
 use klingeldraht_core::calls::Call;
 use klingeldraht_core::config::{Basics, System};
 use klingeldraht_core::desk::Desk;
 use klingeldraht_core::faxes::{self, Archive, Sent};
 use klingeldraht_core::hosts::{self, Host};
-use klingeldraht_core::internet::{self, Carrier, Internet, Line, Rates, Update};
+use klingeldraht_core::internet::{self, Carrier, Internet, Rates, Update};
 use klingeldraht_core::known::Known;
 use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::messages::Message;
@@ -25,7 +26,6 @@ use klingeldraht_core::missed::Missed;
 use klingeldraht_core::phonebook::Contact;
 use klingeldraht_core::record::{self, Change, Record};
 use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Ringing, Talk};
-use klingeldraht_core::wlan::Network;
 use klingeldraht_core::{Access, Endpoint, Error, Router};
 use klingeldraht_fax::Progress;
 use tokio::sync::{mpsc, oneshot};
@@ -86,6 +86,9 @@ fn device_interval() -> Duration {
     Duration::from_secs(120)
 }
 
+/// The folder for what the router said last, among the documents.
+pub const CACHE: &str = "router";
+
 /// More new devices than this share one notification.
 const SINGLE_DEVICES: usize = 3;
 
@@ -112,14 +115,6 @@ fn record_interval() -> Duration {
         return Duration::from_millis(ms);
     }
     Duration::from_secs(60)
-}
-
-/// The home network. Only read while a page shows it.
-pub struct Home {
-    pub hosts: Vec<Host>,
-    pub mesh: Mesh,
-    pub networks: Vec<Network>,
-    pub line: Option<Line>,
 }
 
 /// Nobody lets the own phone ring longer than this.
@@ -158,6 +153,28 @@ impl Drop for Full {
     }
 }
 
+/// They name an entry of the router by its place in a list. With a list from
+/// before, they could hit another one.
+const PLACED: [&str; 9] = [
+    "edit-contact",
+    "delete-contact",
+    "import-contacts",
+    "delete-book",
+    "unblock",
+    "play-message",
+    "save-message",
+    "toggle-message",
+    "delete-message",
+];
+
+/// What is still from the time before the start.
+#[derive(Default)]
+pub struct Old {
+    data: bool,
+    home: bool,
+    internet: bool,
+}
+
 type OnMonitor = Box<dyn Fn(Option<Monitor>)>;
 
 /// What the pages show.
@@ -166,9 +183,11 @@ pub struct State {
     pub host: String,
     pub monitor: Option<Monitor>,
     pub data: Option<Data>,
+    pub old: Old,
     /// Calls that only the archive has.
     pub older: Vec<Call>,
     pub error: Option<Error>,
+    /// The home network. Only read while a page shows it.
     pub home: Option<Home>,
     pub home_failed: bool,
     /// The guest access is being switched.
@@ -215,6 +234,7 @@ pub struct App {
     pub page_search: glib::WeakRef<gtk::ToggleButton>,
     commands: RefCell<Option<mpsc::Sender<Command>>>,
     access: RefCell<Option<Access>>,
+    cache: RefCell<Option<Cache>>,
     full: RefCell<Option<Full>>,
     config_turn: Cell<u32>,
     /// Ends the watch over the internet connection when aborted.
@@ -278,6 +298,7 @@ impl App {
             page_search: glib::WeakRef::default(),
             commands: RefCell::default(),
             access: RefCell::default(),
+            cache: RefCell::default(),
             full: RefCell::default(),
             config_turn: Cell::default(),
             watch: RefCell::default(),
@@ -583,6 +604,7 @@ impl App {
         // Dropping the old sender ends the old service.
         self.commands.replace(Some(commands));
         self.access.replace(Some(access.clone()));
+        self.recall(&access);
         spawn(service::run(access, receiver, sender));
         let app = self.clone();
         glib::spawn_future_local(async move {
@@ -596,6 +618,47 @@ impl App {
         self.follow_record();
         self.update_hold();
         self.refresh(true);
+    }
+
+    /// Shows what the router said before the start, until it answers.
+    fn recall(&self, access: &Access) {
+        let folder = glib::user_cache_dir().join("klingeldraht").join(CACHE);
+        let cache = Cache::new(&folder, access);
+        {
+            let mut state = self.state.borrow_mut();
+            state.data = cache.load();
+            state.home = cache.load();
+            state.internet = cache.load();
+            state.old = Old {
+                data: state.data.is_some(),
+                home: state.home.is_some(),
+                internet: state.internet.is_some(),
+            };
+        }
+        self.cache.replace(Some(cache));
+        self.allow_placed();
+        self.keep_calls();
+    }
+
+    fn remember(&self, content: Option<&impl Kept>) {
+        if let (Some(cache), Some(content)) = (&*self.cache.borrow(), content)
+            && let Err(e) = cache.save(content)
+        {
+            eprintln!("klingeldraht: cache: {e}");
+        }
+    }
+
+    fn allow_placed(&self) {
+        let current = !self.state.borrow().old.data;
+        for name in PLACED {
+            if let Some(action) = self
+                .application
+                .lookup_action(name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(current);
+            }
+        }
     }
 
     /// Reads what the page at this position shows, for as long as it is open.
@@ -649,10 +712,13 @@ impl App {
                     let mut state = app.state.borrow_mut();
                     match update {
                         Update::State(internet) => {
-                            first = state.internet.is_none();
-                            line =
-                                first && matches!(internet.carrier, Carrier::Fiber | Carrier::Dsl);
+                            let before = state.internet.as_ref().map(|i| i.carrier);
+                            first = before.is_none() || state.old.internet;
+                            line = before != Some(internet.carrier)
+                                && matches!(internet.carrier, Carrier::Fiber | Carrier::Dsl);
+                            app.remember(Some(&internet));
                             state.internet = Some(internet);
+                            state.old.internet = false;
                             state.internet_failed = false;
                         }
                         Update::Rates(rates) => {
@@ -664,6 +730,7 @@ impl App {
                         Update::Failed(e) => {
                             eprintln!("klingeldraht: connection: {e}");
                             state.internet = None;
+                            state.old.internet = false;
                             state.internet_failed = true;
                             // No line across the gap.
                             state.rates.clear();
@@ -734,9 +801,17 @@ impl App {
                                 home.mesh = old.mesh;
                                 home.mesh.complete(&mut home.hosts);
                             }
+                            app.remember(Some(&home));
                             state.home = Some(home);
+                            state.old.home = false;
                         }
-                        Err(e) => eprintln!("klingeldraht: home network: {e}"),
+                        Err(e) => {
+                            eprintln!("klingeldraht: home network: {e}");
+                            // Who was connected at the last time helps nobody.
+                            if std::mem::take(&mut state.old.home) {
+                                state.home = None;
+                            }
+                        }
                     }
                 }
                 app.refresh_network();
@@ -768,6 +843,7 @@ impl App {
                         if let Some(home) = &mut app.state.borrow_mut().home {
                             mesh.complete(&mut home.hosts);
                             home.mesh = mesh;
+                            app.remember(Some(&*home));
                         }
                     }
                     Err(e) => eprintln!("klingeldraht: mesh: {e}"),
@@ -1629,13 +1705,13 @@ impl App {
     }
 
     fn notice(self: &Rc<Self>, notice: Notice) {
-        let mut lists = false;
+        let (mut lists, mut first) = (false, false);
         if let Notice::Talks(talks) = notice {
             return self.set_talks(talks);
         }
         {
             let mut state = self.state.borrow_mut();
-            let known = state.data.is_some();
+            let known = state.data.is_some() && !state.old.data;
             match notice {
                 Notice::Talks(_) => {}
                 Notice::Monitor(monitor) => {
@@ -1669,6 +1745,10 @@ impl App {
                 }
                 Notice::Loaded(data) => {
                     lists = state.data.as_ref() != Some(&data);
+                    first = std::mem::take(&mut state.old.data);
+                    if lists {
+                        self.remember(Some(&data));
+                    }
                     state.data = Some(data);
                     state.error = None;
                 }
@@ -1678,7 +1758,10 @@ impl App {
                 }
             }
         }
-        if lists {
+        if first {
+            self.allow_placed();
+        }
+        if lists || first {
             self.keep_calls();
             self.report_faxes();
             self.report_missed();
@@ -1987,6 +2070,10 @@ impl App {
         self.refresh_network();
         let position = self.window.borrow().as_ref().map(|w| w.shell.position());
         self.follow(position);
+        // Its switches need the current state, so it is not kept.
+        if position != Some(shell::SETTINGS) {
+            self.load_config();
+        }
     }
 
     pub fn set_up(self: &Rc<Self>) {
@@ -2598,7 +2685,7 @@ impl App {
             return;
         };
         let mut missed = self.missed.borrow_mut();
-        if window.window.is_active() && window.shell.position() == shell::CALLS {
+        if window.window.is_active() && window.shell.position() == shell::CALLS && !state.old.data {
             match missed.look(&data.calls) {
                 Ok(true) => notify::missed_seen(&self.application),
                 Ok(false) => {}
@@ -2667,6 +2754,9 @@ impl App {
         self.home_turn.set(self.home_turn.get() + 1);
         self.commands.replace(None);
         self.access.replace(None);
+        if let Some(Err(e)) = self.cache.take().map(|c| c.delete()) {
+            eprintln!("klingeldraht: cache: {e}");
+        }
         self.phone.desk.replace(None);
         phone::restart(self);
         self.device.replace(None);
