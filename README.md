@@ -19,6 +19,7 @@ machine, send a fax and keep an eye on your home network.
 - **Answering machine:** listen to, mark and delete messages, also all heard ones at once.
 - **Phone book:** search and edit contacts in all phone books of the router, import and
   export vCard files, block numbers. Names can also come from GNOME Contacts.
+  The search of the GNOME overview finds your contacts and offers to call them.
 - **Fax:** read received faxes, and send PDF files from the app or from any
   program through the printer "Klingeldraht Fax". Delete one or all.
 - **Devices:** see what is connected, at which repeater, and how well. Block the

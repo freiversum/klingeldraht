@@ -1618,6 +1618,55 @@ def spam_here():
     close("Mit der gemeinsamen Liste von PhoneBlock")
 
 
+def overview_search():
+    """What GNOME asks for its overview, and what happens with a click there."""
+    with open(os.path.dirname(__file__) + f"/../../data/{APP}.search-provider.ini") as f:
+        provider = dict(line.strip().split("=", 1) for line in f if "=" in line)
+
+    def ask(method, kind, *arguments):
+        return bus.call_sync(provider["BusName"], provider["ObjectPath"], "org.gnome.Shell.SearchProvider2",
+                             method, GLib.Variant(kind, arguments), None, 0, 5000, None).unpack()
+
+    press("Schließen")
+    time.sleep(0.5)
+    assert not texts()
+    (found,) = ask("GetInitialResultSet", "(as)", ["vogt"])
+    assert len(found) >= 1, found
+    (metas,) = ask("GetResultMetas", "(as)", [*found, "0900 1\nVogt"])
+    print("found", metas)
+    assert [m["id"] for m in metas] == found and all("Vogt" in m["name"] and m["icon"] for m in metas)
+    assert ask("GetSubsearchResultSet", "(asas)", found, ["vogt", "marlene"])[0] == found
+    for nothing in (["v"], [], ["gibtesnicht"]):
+        assert ask("GetInitialResultSet", "(as)", nothing) == ([],)
+    assert not texts(), "a search opens no window"
+    ok("finds contacts without a window")
+
+    # Nobody else can have the router call what is not in the phone book.
+    ask("ActivateResult", "(sasu)", "0900 1\nVogt", ["vogt"], 0)
+    see("Letzte Anrufe")
+    time.sleep(1)
+    assert not any("anrufen?" in n for _, n in texts())
+    ok("refuses strange numbers")
+    for _ in range(2):
+        ask("ActivateResult", "(sasu)", found[0], ["vogt"], 0)
+        see(f"{metas[0]['name']} anrufen?")
+        time.sleep(0.5)
+    assert sum("anrufen?" in n and r == "label" for r, n in texts()) == 1, texts()
+    shot("150-ask")
+    press("Abbrechen")
+    gone("anrufen?")
+
+    go("Telefonbuch")
+    press("Gesperrt")
+    gone("Praxis Dr. Lindner")
+    time.sleep(0.5)
+    ask("LaunchSearch", "(asu)", ["vogt", "marlene"], 0)
+    see(metas[0]["name"])
+    gone("Praxis Dr. Lindner")
+    shot("151-more")
+    assert node(metas[0]["name"], "label"), "only for a moment"
+
+
 def phone_ready():
     """Makes this computer a phone, from its preferences."""
     press("Am Rechner telefonieren")
@@ -2096,9 +2145,14 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS", "DELETE", "SPAM"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS", "DELETE", "SPAM", "SEARCH"))):
     pages()
     shortcuts()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("SEARCH"):
+    overview_search()
     action("quit")
     app.wait(5)
     sys.exit()

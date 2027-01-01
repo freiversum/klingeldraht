@@ -62,6 +62,7 @@ NEWS=1 build-aux/ui-test/run.sh    # what is new on the overview, with DARK=1 da
 NEWS=2 build-aux/ui-test/run.sh    # dismissing it, and the switches on the overview
 WIDE=1 build-aux/ui-test/run.sh   # large window: people and devices, with DARK=1 dark
 WIDE=2 build-aux/ui-test/run.sh   # large window: faxes, two columns, getting smaller
+SEARCH=1 build-aux/ui-test/run.sh  # contacts in the search of the GNOME overview
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
 SHOTS=1 build-aux/ui-test/run.sh   # English screenshots for the README
 ```
@@ -122,6 +123,12 @@ app never scrapes the web interface. What is not documented:
   router and counts for every program. IP phones cannot be chosen.
 - Phone links (`tel:`) only fill in the dialog, nothing is dialled without a click.
   Links with `*` or `#` are refused, they could change settings of the router.
+- The search of the GNOME overview asks the running app (`org.gnome.Shell.SearchProvider2`).
+  `AutoStart=false` keeps GNOME from starting it for that, so nothing is found without
+  the app in the background. Any program on the session bus can ask, so a result is only
+  taken if it is in the phone book, and nothing is dialled without a click in the app.
+  GNOME reads the file for it only from the folders of the system, not from `~/.local`.
+  *Settings → Search* switches it off.
 - The call monitor knows a phone only as a number. Its name comes from the latest
   call with that phone in the list.
 - `missed.json` in the data folder keeps the date and id of the newest call that was

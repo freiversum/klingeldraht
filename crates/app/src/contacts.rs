@@ -123,6 +123,32 @@ impl Contacts {
         shown.or_else(|| Some(lists.as_ref()?.books.first()?.id))
     }
 
+    /// Looks for a name or number, in a phone book that has it.
+    pub fn find(&self, text: &str) {
+        let fits = |c: &&Contact| {
+            crate::dial::hits(std::slice::from_ref(*c), text)
+                .next()
+                .is_some()
+        };
+        let shown = self.book();
+        let book = self.lists.borrow().as_ref().and_then(|lists| {
+            let mut books = lists.contacts.iter().filter(fits).map(|c| c.book);
+            let first = books.next()?;
+            if first == shown || books.any(|b| b == shown) {
+                shown
+            } else {
+                first
+            }
+        });
+        // The page of a person would cover the list.
+        self.close();
+        if let Some(book) = book {
+            self.switch.set_active_name(Some(&book.to_string()));
+        }
+        self.search.set_active(true);
+        self.entry.set_text(text);
+    }
+
     fn show_books(&self, books: &[Book]) {
         let old = self.switch.active_name();
         self.filling.set(true);

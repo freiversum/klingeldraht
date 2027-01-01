@@ -24,6 +24,7 @@
 # switches there. DARK=1 with it: dark.
 # SPAM=1 tests warnings of spam callers, with a pretend PhoneBlock, SPAM=2 those on this
 # computer as a phone. DARK=1 with it: dark and narrow.
+# SEARCH=1 tests what GNOME finds for the overview.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -78,6 +79,7 @@ if [ -n "${SPAM:-}" ]; then
   [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; monitor=360x720; port=11044 offset=32; }
   [ "$SPAM" = 1 ] || { port=$((port + 2)) offset=$((offset + 2)); }
 fi
+[ -z "${SEARCH:-}" ] || { port=11049 offset=37; }
 [ -z "${VPN:-}" ] || { port=11020 offset=8; [ "$VPN" = 1 ] || { port=11034 offset=22; }; }
 [ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022
   [ "$PHONE" = 1 ] || { port=$((port + 26)) offset=$((offset + 26)); }; }

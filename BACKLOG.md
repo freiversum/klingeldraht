@@ -43,7 +43,7 @@ So far only tested against the pretend router:
 
 ## Ideas
 
-- [ ] Find contacts in the GNOME overview (search provider)
+- [x] Find contacts in the GNOME overview (search provider)
 - [x] Do not disturb while somebody is on the phone
 
 ## Later

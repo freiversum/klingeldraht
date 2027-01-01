@@ -51,7 +51,8 @@ use crate::usage;
 use crate::vpn::{self, Vpn};
 use crate::{address_book, books};
 use crate::{
-    config, contacts, device, fax, fax_test, messages, notify, printer, settings, setup, wifi,
+    config, contacts, device, fax, fax_test, messages, notify, overview_search, printer, settings,
+    setup, wifi,
 };
 
 /// Runs network code beside the user interface.
@@ -382,6 +383,7 @@ impl App {
             }
         }
         self.add_actions();
+        overview_search::offer(self);
         crate::phone_window::style();
         crate::duo::style();
         #[cfg(debug_assertions)]
@@ -2314,6 +2316,24 @@ impl App {
     pub fn open(&self, position: u32) {
         if let Some(window) = &*self.window.borrow() {
             window.shell.open(position);
+        }
+    }
+
+    /// Shows what fits in the phone book, which is open already.
+    pub fn find_contacts(&self, text: &str) {
+        if let Some(window) = &*self.window.borrow() {
+            window.shell.contacts.find(text);
+        }
+    }
+
+    /// A new question takes the place of one that nobody has answered.
+    pub fn dismiss_question(&self) {
+        if let Some(old) = self
+            .window()
+            .and_then(|w| w.visible_dialog())
+            .and_downcast::<adw::AlertDialog>()
+        {
+            old.force_close();
         }
     }
 

@@ -20,6 +20,7 @@ mod music;
 mod news;
 mod nm;
 mod notify;
+mod overview_search;
 mod pane;
 mod person;
 mod phone;

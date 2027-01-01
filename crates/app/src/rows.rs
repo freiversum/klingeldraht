@@ -122,10 +122,14 @@ pub fn search_bar(
     (entry, bar)
 }
 
-/// Compares names by letters and numbers by digits.
+/// Compares names by letters, with the words in any order, and numbers by digits.
 pub fn matches(needle: &str, name: Option<&str>, number: Option<&str>) -> bool {
     let needle = needle.trim().to_lowercase();
-    if needle.is_empty() || name.is_some_and(|n| n.to_lowercase().contains(&needle)) {
+    let in_name = |name: &str| {
+        let name = name.to_lowercase();
+        needle.split_whitespace().all(|word| name.contains(word))
+    };
+    if needle.is_empty() || name.is_some_and(in_name) {
         return true;
     }
     let digits = |t: &str| t.chars().filter(char::is_ascii_digit).collect::<String>();
@@ -432,10 +436,17 @@ mod tests {
     #[test]
     fn search() {
         let (name, number) = (Some("Praxis Dr. Lindner"), Some("030 23125-014"));
-        for hit in ["", " lind", "23125014", "+49 30 23125", "030/231"] {
+        for hit in [
+            "",
+            " lind",
+            "lindner praxis",
+            "23125014",
+            "+49 30 23125",
+            "030/231",
+        ] {
             assert!(matches(hit, name, number), "{hit}");
         }
-        for miss in ["vogt", "0171", "praxis 030", "-"] {
+        for miss in ["vogt", "praxis vogt", "0171", "praxis 030", "-"] {
             assert!(!matches(miss, name, number), "{miss}");
         }
     }

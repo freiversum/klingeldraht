@@ -8,6 +8,11 @@ cargo build --release -p klingeldraht
 install -Dm755 target/release/klingeldraht "$prefix/bin/klingeldraht"
 install -Dm644 data/de.linuxundich.Klingeldraht.desktop -t "$prefix/share/applications"
 install -Dm644 data/de.linuxundich.Klingeldraht.metainfo.xml -t "$prefix/share/metainfo"
+# GNOME looks for these only in the folders of the system.
+case "$prefix" in
+  /usr*) install -Dm644 data/de.linuxundich.Klingeldraht.search-provider.ini \
+    -t "$prefix/share/gnome-shell/search-providers" ;;
+esac
 # GNOME often does not search ~/.local/bin. It then takes the desktop file for
 # invalid and drops all notifications without a word.
 sed -i "s|^Exec=klingeldraht|Exec=\"$prefix/bin/klingeldraht\"|" \

@@ -220,18 +220,18 @@ fn remember(app: &Rc<App>, with: &With) {
     }
 }
 
-/// Name, number and kind of the numbers that fit.
-fn hits<'a>(contacts: &'a [Contact], needle: &str) -> Vec<(&'a str, &'a str, String)> {
-    if needle.trim().is_empty() {
-        return Vec::new();
-    }
+/// Name, number and kind of the numbers that fit, none without a needle.
+pub fn hits<'a>(
+    contacts: &'a [Contact],
+    needle: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a str, String)> {
     contacts
         .iter()
         .flat_map(|c| c.numbers.iter().map(move |n| (c, n)))
-        .filter(|(c, n)| rows::matches(needle, Some(&c.name), Some(&n.number)))
+        .filter(move |(c, n)| {
+            !needle.trim().is_empty() && rows::matches(needle, Some(&c.name), Some(&n.number))
+        })
         .map(|(c, n)| (c.name.as_str(), n.number.as_str(), crate::contacts::kind(n)))
-        .take(HITS)
-        .collect()
 }
 
 /// The number in a link such as `tel:+49-30-23125014`. Codes for the router
@@ -278,7 +278,7 @@ impl Search {
                 picked.replace(None);
                 let state = app.state.borrow();
                 let contacts = state.data.as_ref().map_or(&[][..], |d| &d.contacts);
-                for (name, number, kind) in hits(contacts, &text) {
+                for (name, number, kind) in hits(contacts, &text).take(HITS) {
                     let row = adw::ActionRow::builder()
                         .title(name)
                         .subtitle(rows::join(&[number.to_owned(), kind]))
@@ -332,7 +332,8 @@ impl Search {
             let state = app.state.borrow();
             let contacts = state.data.as_ref().map_or(&[][..], |d| &d.contacts);
             // A name with a single number leaves no doubt.
-            if let [(name, number, _)] = hits(contacts, &text)[..] {
+            let mut found = hits(contacts, &text);
+            if let (Some((name, number, _)), None) = (found.next(), found.next()) {
                 target = Some((number.to_owned(), Some(name.to_owned())));
             }
         }

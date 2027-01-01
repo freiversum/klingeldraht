@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Several phone books: switch, create and delete them, choose one for a new contact
 - Import and export contacts as vCard files
 - Names from GNOME Contacts for numbers that the router does not know, off by default
+- Contacts in the search of the GNOME overview: pick one to call, after a question
+- Searches find names with their words in any order
 - Two calls at once on the computer: hold, answer a second call without ending the first,
   switch between them, and ask somebody before you transfer a call
 - Pause music while somebody is on the phone, off by default
