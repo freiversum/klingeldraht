@@ -1,5 +1,5 @@
-//! The connection in NetworkManager that leads home. Only ever touches the
-//! one with the id it has made itself.
+//! The connection in NetworkManager that leads home. Only ever changes the
+//! one it has made itself, those of others it switches on and off.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -28,6 +28,7 @@ type Sections = HashMap<String, Section>;
 /// The state of the connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vpn {
+    pub id: String,
     pub name: String,
     pub active: bool,
     /// All of the internet goes through it, too.
@@ -295,6 +296,7 @@ pub async fn state(id: &str) -> Result<Option<Vpn>, glib::Error> {
         .and_then(glib::Variant::get)
         .unwrap_or_default();
     Ok(Some(Vpn {
+        id: id.to_owned(),
         name,
         active: active(id).await?.is_some(),
         everything: peers(&sections)
@@ -302,6 +304,79 @@ pub async fn state(id: &str) -> Result<Option<Vpn>, glib::Error> {
             .flat_map(allowed)
             .any(|n| is_everything(&n)),
     }))
+}
+
+/// Where a connection leads to, without the port.
+fn targets(sections: &Sections) -> Vec<String> {
+    let mut list: Vec<String> = peers(sections)
+        .iter()
+        .filter_map(|p| p.get("endpoint")?.get::<String>())
+        .filter_map(|e| Some(e.rsplit_once(':')?.0.to_owned()))
+        .collect();
+    // Plugins each have a name of their own for it: vpnc, strongSwan, OpenVPN.
+    let data: HashMap<String, String> = sections
+        .get("vpn")
+        .and_then(|v| v.get("data"))
+        .and_then(glib::Variant::get)
+        .unwrap_or_default();
+    for name in ["IPSec gateway", "address", "gateway", "remote"] {
+        list.extend(data.get(name).cloned());
+    }
+    list.iter()
+        .map(|t| t.trim_matches(['[', ']']).to_lowercase())
+        .collect()
+}
+
+/// A connection somebody else has made, if it leads to this router.
+pub async fn search(home: &vpn::Outside) -> Result<Option<String>, glib::Error> {
+    let list = call(
+        &format!("{PATH}/Settings"),
+        SETTINGS,
+        "ListConnections",
+        None,
+    )
+    .await?
+    .get::<(Vec<ObjectPath>,)>()
+    .ok_or_else(unexpected)?
+    .0;
+    let mut others = Vec::new();
+    for path in list {
+        // It may be gone by now.
+        let Ok(sections) = read(&path).await else {
+            continue;
+        };
+        let text = |name: &str| {
+            let value = sections.get("connection")?.get(name)?;
+            value.get::<String>()
+        };
+        let (Some(id), Some(kind)) = (text("uuid"), text("type")) else {
+            continue;
+        };
+        if kind != "wireguard" && kind != "vpn" {
+            continue;
+        }
+        let targets = targets(&sections);
+        if targets.iter().any(|t| home.is_named(t)) {
+            return Ok(Some(id));
+        }
+        if kind == "wireguard" {
+            others.extend(targets.into_iter().map(|t| (id.clone(), t)));
+        }
+    }
+    // A name from another service, known only by its address.
+    for (id, target) in others {
+        let found = gio::Resolver::default()
+            .lookup_by_name_future(&target)
+            .await;
+        if found.is_ok_and(|list| {
+            list.iter()
+                .filter_map(|a| a.to_str().parse().ok())
+                .any(|a| home.has(a))
+        }) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 pub async fn switch(id: &str, on: bool) -> Result<(), glib::Error> {
@@ -399,6 +474,7 @@ pub async fn watch(changed: impl Fn() + 'static) -> Result<(), glib::Error> {
             Some(PATH),
         ),
         (ACTIVE, "StateChanged", None),
+        (SETTINGS, "NewConnection", None),
         (SETTINGS, "ConnectionRemoved", None),
         (CONNECTION, "Updated", None),
     ] {
@@ -446,6 +522,7 @@ mod tests {
             let id = add(&config, "Zuhause", None, false).await.unwrap();
             let vpn = |active, everything| {
                 Some(Vpn {
+                    id: id.clone(),
                     name: "Zuhause".into(),
                     active,
                     everything,

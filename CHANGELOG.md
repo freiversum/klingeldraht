@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - VPN to home: takes over the WireGuard file of the router, creates a connection in
   NetworkManager that only you can use, and switches it. Only the home network or
   everything goes through it
+- A VPN to home that NetworkManager already has is found and can be switched
 - Router settings: answering machines, call diversions, wake-up calls, Wi-Fi, and
   with full rights updates, time server, DHCP, port forwarding, network storage,
   backup, event log, reconnect and restart

@@ -173,7 +173,7 @@ const PLACED: [&str; 9] = [
 pub struct Old {
     data: bool,
     home: bool,
-    internet: bool,
+    pub internet: bool,
 }
 
 type OnMonitor = Box<dyn Fn(Option<Monitor>)>;
@@ -757,6 +757,7 @@ impl App {
                     app.state.borrow_mut().outside = names;
                     app.refresh_network();
                 }
+                vpn::load(app);
             },
         );
     }
@@ -2823,6 +2824,7 @@ impl App {
         self.music.resume();
         self.mesh_at.set(None);
         self.clear_state(String::new());
+        vpn::forget(self);
         settings::no_autostart();
         self.update_hold();
         self.refresh(true);

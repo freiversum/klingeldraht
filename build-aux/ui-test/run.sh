@@ -9,7 +9,7 @@
 # ACTIONS=1 tests blocking, deleting and searching, CALLING=1 dialing and current calls.
 # JOIN=1 tests the report of a new device.
 # START=1 tests what is there before the router answers.
-# VPN=1 tests the way home, with a pretend NetworkManager.
+# VPN=1 tests the way home, with a pretend NetworkManager, VPN=2 one that is there already.
 # PHONE=1 tests the computer as a phone. LOOK=1 with it: dark.
 # BOOKS=1 tests phone books, files, the archive and names from GNOME Contacts
 # (needs evolution-data-server).
@@ -56,7 +56,7 @@ if [ -n "${WIDE:-}" ]; then
   [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; port=11031 offset=19; }
   [ "$WIDE" = 1 ] || { port=$((port + 2)) offset=$((offset + 2)); }
 fi
-[ -z "${VPN:-}" ] || { port=11020 offset=8; }
+[ -z "${VPN:-}" ] || { port=11020 offset=8; [ "$VPN" = 1 ] || { port=11034 offset=22; }; }
 [ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }
 [ -z "${BOOKS:-}" ] || { port=$((11023 + offset)) offset=$((11 + offset)); export KLINGELDRAHT_SAVE="$tmp"; }
 [ -z "${LINE:-}" ] || { port=$((11025 + offset)) offset=$((13 + offset)); export KLINGELDRAHT_SAVE="$tmp" KLINGELDRAHT_RECORD=300; }
@@ -81,7 +81,7 @@ mutter --headless --no-x11 --wayland --virtual-monitor "$monitor" --wayland-disp
 for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/kld" ] && break; sleep 0.1; done
 # Never the real NetworkManager.
 export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
-[ -z "${VPN:-}" ] || python3 -I "$here/network.py" "$out/network.txt" &
+[ -z "${VPN:-}" ] || python3 -I "$here/network.py" "$out/network.txt" $([ "$VPN" = 1 ] || echo found) &
 export WAYLAND_DISPLAY=kld GDK_BACKEND=wayland GTK_A11Y=atspi
 export KLINGELDRAHT_SILENT=1 KLINGELDRAHT_INTERVAL=250
 export KLINGELDRAHT_CAPI=$((15031 + offset)) KLINGELDRAHT_PRINTER=$((18700 + offset))

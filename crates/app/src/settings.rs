@@ -121,6 +121,33 @@ pub fn vpn() -> Option<String> {
         .map(Into::into)
 }
 
+/// One that somebody else has made, kept for when the router is out of reach.
+pub fn found_vpn() -> Option<String> {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.string(VPN, "found"))
+        .ok()
+        .map(Into::into)
+}
+
+pub fn set_found_vpn(id: Option<&str>) -> Result<(), String> {
+    if found_vpn().as_deref() == id {
+        return Ok(());
+    }
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    match id {
+        Some(id) => settings.set_string(VPN, "found", id),
+        None => {
+            let _ = settings.remove_key(VPN, "found");
+        }
+    }
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
+}
+
 pub fn set_vpn(id: Option<&str>) -> Result<(), String> {
     let settings = glib::KeyFile::new();
     let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);

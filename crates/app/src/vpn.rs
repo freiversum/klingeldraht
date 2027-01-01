@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use adw::prelude::*;
 use chrono::{DateTime, Local};
 use gtk::{gio, glib};
-use klingeldraht_core::vpn::{Config, MAX_SIZE};
+use klingeldraht_core::vpn::{Config, MAX_SIZE, Outside};
 
 use crate::app::App;
 use crate::text::{self, fill, t};
@@ -31,6 +31,50 @@ pub enum Vpn {
     Unavailable,
     Missing,
     Ready(nm::Vpn),
+    /// Somebody else has made it, so it is not changed here.
+    Found(nm::Vpn),
+}
+
+impl Vpn {
+    fn connection(&self) -> Option<&nm::Vpn> {
+        match self {
+            Self::Ready(vpn) | Self::Found(vpn) => Some(vpn),
+            Self::Unavailable | Self::Missing => None,
+        }
+    }
+}
+
+/// The one made here comes first, then one that leads to the same router.
+async fn current(home: Outside) -> Result<Vpn, glib::Error> {
+    if let Some(id) = settings::vpn()
+        && let Some(vpn) = nm::state(&id).await?
+    {
+        return Ok(Vpn::Ready(vpn));
+    }
+    if !nm::available().await {
+        return Ok(Vpn::Unavailable);
+    }
+    if let Some(id) = settings::found_vpn()
+        && let Some(vpn) = nm::state(&id).await?
+    {
+        return Ok(Vpn::Found(vpn));
+    }
+    let found = nm::search(&home).await?;
+    if let Err(e) = settings::set_found_vpn(found.as_deref()) {
+        eprintln!("klingeldraht: vpn: {e}");
+    }
+    Ok(match found {
+        Some(id) => nm::state(&id).await?.map_or(Vpn::Missing, Vpn::Found),
+        None => Vpn::Missing,
+    })
+}
+
+/// Another router may come next, and that one leads elsewhere.
+pub fn forget(app: &Rc<App>) {
+    if let Err(e) = settings::set_found_vpn(None) {
+        eprintln!("klingeldraht: vpn: {e}");
+    }
+    load(app);
 }
 
 /// Follows the connection for as long as the process runs.
@@ -58,23 +102,25 @@ pub fn follow(app: &Rc<App>) {
     });
 }
 
-fn load(app: &Rc<App>) {
+/// Looks for the connection. Again once the router has told its names.
+pub fn load(app: &Rc<App>) {
     let app = app.clone();
+    let home = {
+        let state = app.state.borrow();
+        let internet = state.internet.as_ref().filter(|_| !state.old.internet);
+        Outside {
+            names: state.outside.clone(),
+            ipv4: internet.and_then(|i| i.ipv4.clone()),
+            ipv6: internet.and_then(|i| i.ipv6.clone()),
+            prefix: internet.and_then(|i| i.prefix.clone()),
+        }
+    };
     glib::spawn_future_local(async move {
-        let known = match settings::vpn() {
-            Some(id) => nm::state(&id).await,
-            None => Ok(None),
-        };
-        let vpn = match known {
-            Ok(Some(vpn)) => Vpn::Ready(vpn),
-            Ok(None) if nm::available().await => Vpn::Missing,
-            Ok(None) => Vpn::Unavailable,
-            Err(e) => {
-                eprintln!("klingeldraht: vpn: {}", e.message());
-                Vpn::Unavailable
-            }
-        };
-        let active = |v: &Vpn| matches!(v, Vpn::Ready(v) if v.active);
+        let vpn = current(home).await.unwrap_or_else(|e| {
+            eprintln!("klingeldraht: vpn: {}", e.message());
+            Vpn::Unavailable
+        });
+        let active = |v: &Vpn| v.connection().is_some_and(|v| v.active);
         let connected = active(&vpn) && !active(&app.state.borrow().vpn);
         app.state.borrow_mut().vpn = vpn;
         app.refresh_network();
@@ -89,7 +135,8 @@ fn work<F>(app: &Rc<App>, work: impl FnOnce(String) -> F + 'static)
 where
     F: Future<Output = Result<(), glib::Error>> + 'static,
 {
-    let Some(id) = settings::vpn() else {
+    let id = app.state.borrow().vpn.connection().map(|v| v.id.clone());
+    let Some(id) = id else {
         return;
     };
     let app = app.clone();
@@ -143,7 +190,10 @@ impl Group {
             move |_| Setup::open(&app)
         });
 
-        let switch = adw::SwitchRow::builder().title(t("VPN to Home")).build();
+        let switch = adw::SwitchRow::builder()
+            .title(t("VPN to Home"))
+            .use_markup(false)
+            .build();
         let icon = gtk::Image::new();
         switch.add_prefix(&icon);
         switch.connect_active_notify({
@@ -200,14 +250,12 @@ impl Group {
 
     pub fn update(&self, vpn: &Vpn) {
         self.group.set_visible(*vpn != Vpn::Unavailable);
-        let ready = match vpn {
-            Vpn::Ready(vpn) => Some(vpn),
-            _ => None,
-        };
+        let ready = vpn.connection();
+        let own = matches!(vpn, Vpn::Ready(_));
         self.setup.set_visible(ready.is_none());
         self.switch.set_visible(ready.is_some());
-        self.scope.set_visible(ready.is_some());
-        self.remove.set_visible(ready.is_some());
+        self.scope.set_visible(own);
+        self.remove.set_visible(own);
         let Some(vpn) = ready else {
             return;
         };
@@ -215,10 +263,15 @@ impl Group {
         self.switch.set_active(vpn.active);
         self.scope.set_selected(vpn.everything.into());
         self.quiet.set(false);
-        self.switch.set_subtitle(&if vpn.active {
+        let state = if vpn.active {
             t("Switched on")
         } else {
             t("Switched off")
+        };
+        self.switch.set_subtitle(&if own {
+            state
+        } else {
+            rows::join(&[vpn.name.clone(), state])
         });
         self.icon.set_icon_name(Some(if vpn.active {
             "network-vpn-symbolic"

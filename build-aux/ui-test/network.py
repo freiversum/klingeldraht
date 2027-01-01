@@ -17,6 +17,7 @@ XML = f"""<node>
 </interface>
 <interface name="{NM}.Settings">
 <method name="AddConnection"><arg direction="in" type="a{{sa{{sv}}}}"/><arg direction="out" type="o"/></method>
+<method name="ListConnections"><arg direction="out" type="ao"/></method>
 <method name="GetConnectionByUuid"><arg direction="in" type="s"/><arg direction="out" type="o"/></method>
 </interface>
 <interface name="{NM}.Settings.Connection">
@@ -34,6 +35,22 @@ node = Gio.DBusNodeInfo.new_for_xml(XML)
 out = open(sys.argv[1], "w", buffering=1)
 CONNECTION, ACTIVE = f"{ROOT}/Settings/1", f"{ROOT}/ActiveConnection/1"
 kept, active, bus = None, False, None
+
+
+def made(name, target):
+    """A connection that was there before."""
+    text = GLib.Variant
+    peer = {"endpoint": text("s", target + ":51820"), "public-key": text("s", "x"),
+            "allowed-ips": text("as", ["0.0.0.0/0"])}
+    return text("a{sa{sv}}", {
+        "connection": {"id": text("s", name), "uuid": text("s", "uuid-" + name), "type": text("s", "wireguard")},
+        "wireguard": {"peers": text("aa{sv}", [peer])}})
+
+
+WORK = f"{ROOT}/Settings/2"
+work = made("Arbeit", "192.0.2.7")
+if "found" in sys.argv:
+    kept = made("Heimweg", "beispiel.example.net")
 
 
 def take(settings):
@@ -55,7 +72,7 @@ def tell():
            GLib.Variant("(sa{sv}as)", (NM, {"ActiveConnections": paths}, [])))
 
 
-def called(_bus, _sender, _path, _interface, method, arguments, invocation):
+def called(_bus, _sender, path, _interface, method, arguments, invocation):
     global kept, active
     result = None
     if method == "AddConnection":
@@ -64,6 +81,10 @@ def called(_bus, _sender, _path, _interface, method, arguments, invocation):
         out.write(f"add {about['id']} {about['type']} autoconnect={about['autoconnect']} "
                   f"permissions={about['permissions']} keys={keys}\n")
         result = GLib.Variant("(o)", (CONNECTION,))
+    elif method == "ListConnections":
+        result = GLib.Variant("(ao)", ([WORK] + ([CONNECTION] if kept else []),))
+    elif path == WORK:
+        result = GLib.Variant.new_tuple(work)
     elif method == "GetConnectionByUuid":
         if not kept or arguments.unpack()[0] != kept.unpack()["connection"]["uuid"]:
             invocation.return_dbus_error(f"{NM}.Settings.InvalidConnection", "No such connection")
@@ -103,7 +124,7 @@ def read(_bus, _sender, _path, _interface, name):
 def ready(connection, _name):
     global bus
     bus = connection
-    for path, index in ((ROOT, 0), (f"{ROOT}/Settings", 1), (CONNECTION, 2), (ACTIVE, 3)):
+    for path, index in ((ROOT, 0), (f"{ROOT}/Settings", 1), (CONNECTION, 2), (WORK, 2), (ACTIVE, 3)):
         bus.register_object(path, node.interfaces[index], called, read, None)
 
 

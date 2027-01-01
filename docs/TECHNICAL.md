@@ -162,6 +162,11 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
   in `settings.ini`. NetworkManager keeps the keys, the app does not
 - "Only the home network" leaves out the networks with a prefix of 0 or 1. The names in
   `fritz.box` still come from the router
+- A connection made elsewhere counts as the way home if it leads to a name of the
+  router: WireGuard, or IPsec and OpenVPN by the gateway in `vpn.data`. For WireGuard
+  with another name, that name is looked up and compared with the public addresses and
+  the IPv6 prefix. The app only switches it. Its id is kept in `settings.ini`
+  (`found`), as the router tells nothing when you are away
 - "Switched on" means that the tunnel is set up here. WireGuard does not tell without
   root whether the router answers
 

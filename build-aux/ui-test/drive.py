@@ -919,6 +919,39 @@ def vpn():
     told("delete")
 
 
+def found_vpn():
+    """A connection that was there before is switched, but not changed."""
+    global app
+    go("Internet")
+    see("Heimweg · Ausgeschaltet")
+    gone("VPN entfernen …")
+    gone("Darüber läuft")
+    shot("78-found")
+    switch("VPN nach Hause")
+    see("Heimweg · Eingeschaltet")
+    switch("VPN nach Hause")
+    see("Heimweg · Ausgeschaltet")
+    assert open(f"{out}/network.txt").read().split() == ["on", "off"]
+    ok("only switches it")
+
+    # Away from home, nobody tells the names of the router.
+    action("quit")
+    app.wait(5)
+    print("no name", file=fake)
+    print("pause", file=fake)
+    time.sleep(0.3)
+    app = subprocess.Popen([binary])
+    go("Internet")
+    see("Heimweg · Ausgeschaltet")
+    print("resume", file=fake)
+    action("forget")
+    see("Verbindung zur Box trennen?")
+    press_in_dialog("Trennen")
+    time.sleep(0.5)
+    assert "uuid-Heimweg" not in open(f"{os.environ['XDG_CONFIG_HOME']}/klingeldraht/settings.ini").read()
+    ok("forgets it with the router")
+
+
 def phone():
     """Makes this computer a phone, and calls with it."""
     def group():
@@ -1501,7 +1534,7 @@ if os.environ.get("LINE"):
     app.wait(5)
     sys.exit()
 if os.environ.get("VPN"):
-    vpn()
+    vpn() if os.environ["VPN"] == "1" else found_vpn()
     action("quit")
     app.wait(5)
     sys.exit()

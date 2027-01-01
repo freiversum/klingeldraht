@@ -62,6 +62,41 @@ pub fn is_everything(net: &Net) -> bool {
     net.1 <= 1
 }
 
+/// How the router can be reached from the internet.
+#[derive(Debug, Clone, Default)]
+pub struct Outside {
+    pub names: Vec<String>,
+    pub ipv4: Option<String>,
+    pub ipv6: Option<String>,
+    /// With its length.
+    pub prefix: Option<String>,
+}
+
+impl Outside {
+    pub fn is_named(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.');
+        self.names.iter().any(|n| n.eq_ignore_ascii_case(host))
+    }
+
+    pub fn has(&self, address: IpAddr) -> bool {
+        let same =
+            |own: &Option<String>| own.as_ref().and_then(|a| a.parse().ok()) == Some(address);
+        let inside = || {
+            let (IpAddr::V6(prefix), length) = net(self.prefix.as_ref()?)? else {
+                return None;
+            };
+            let IpAddr::V6(address) = address else {
+                return None;
+            };
+            let rest = 128 - u32::from(length);
+            let cut = |a: std::net::Ipv6Addr| a.to_bits().checked_shr(rest).unwrap_or(0);
+            // A prefix for everybody would say nothing.
+            Some(length >= 32 && cut(prefix) == cut(address))
+        };
+        same(&self.ipv4) || same(&self.ipv6) || inside().unwrap_or(false)
+    }
+}
+
 impl Config {
     /// `None` if this is no WireGuard file with a single peer.
     pub fn parse(text: &str) -> Option<Self> {
@@ -184,6 +219,27 @@ mod tests {
              AllowedIPs = 192.168.178.0/24,0.0.0.0/0,fd00::/64,::/0\r\n\
              Endpoint = beispiel.example.net:51820\r\nPersistentKeepalive = 25\r\n"
         )
+    }
+
+    #[test]
+    fn leads_home() {
+        let home = Outside {
+            names: vec!["beispiel.example.net".into()],
+            ipv4: Some("203.0.113.42".into()),
+            ipv6: None,
+            prefix: Some("2001:db8:42:100::/56".into()),
+        };
+        assert!(home.is_named("Beispiel.example.net."));
+        assert!(!home.is_named("example.net"));
+        for (address, expected) in [
+            ("203.0.113.42", true),
+            ("203.0.113.43", false),
+            ("2001:db8:42:1ff::1", true),
+            ("2001:db8:42:200::1", false),
+        ] {
+            assert_eq!(home.has(address.parse().unwrap()), expected, "{address}");
+        }
+        assert!(!Outside::default().has("203.0.113.42".parse().unwrap()));
     }
 
     #[test]
