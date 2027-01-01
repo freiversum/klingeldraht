@@ -12,6 +12,7 @@
 # BOOKS=1 tests phone books, files, the archive and names from GNOME Contacts
 # (needs evolution-data-server).
 # LOOK=1 with it: dark and narrow.
+# LINE=1 tests data usage, outages and the event log. LOOK=1 with it: dark and narrow.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -45,6 +46,7 @@ fi
 [ -z "${VPN:-}" ] || { port=11020 offset=8; }
 [ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }
 [ -z "${BOOKS:-}" ] || { port=$((11023 + offset)) offset=$((11 + offset)); export KLINGELDRAHT_SAVE="$tmp"; }
+[ -z "${LINE:-}" ] || { port=$((11025 + offset)) offset=$((13 + offset)); export KLINGELDRAHT_SAVE="$tmp" KLINGELDRAHT_RECORD=300; }
 [ -z "${DEVICES:-}" ] || { port=11017 offset=5; export KLINGELDRAHT_DEVICES=1000; }
 unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK DISPLAY
 mkdir -p "$XDG_DATA_HOME/keyrings" "$XDG_CONFIG_HOME" "$tmp/Downloads"

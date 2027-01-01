@@ -23,7 +23,8 @@ machine, send a fax and keep an eye on your home network.
   internet for a device, change its access profile or give it 45 more minutes.
   Get told when an unknown device joins.
 - **Wi-Fi:** switch the guest network, share it as a QR code, connect by WPS.
-- **Internet:** status, live data rates and addresses.
+- **Internet:** status, live data rates and addresses, data usage of the last 30 days, log of
+  outages and new addresses.
 - **VPN to home:** reach your home network from elsewhere with one switch, here or in
   the quick settings of GNOME.
 - **Router settings:** call diversions, port forwarding, backup, updates and more.

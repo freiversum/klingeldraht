@@ -13,7 +13,7 @@ use tr064::{Arguments, Url};
 
 use crate::messages::Machine;
 use crate::wlan::Network;
-use crate::{Access, Error, Router, xml};
+use crate::{Access, Error, Router, log, xml};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answering {
@@ -635,6 +635,11 @@ impl Router {
         // Most routers are already connecting on their own.
         let _ = self.set(service, "RequestConnection", &[]).await;
         Ok(())
+    }
+
+    pub async fn event_log(&self) -> Result<Vec<log::Entry>, Error> {
+        let out = self.call("DeviceInfo1", "GetDeviceLog", &[]).await?;
+        Ok(log::parse(get(&out, "NewDeviceLog")))
     }
 
     pub async fn restart(&self) -> Result<(), Error> {

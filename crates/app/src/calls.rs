@@ -10,7 +10,7 @@ use klingeldraht_core::calls::{Call, Kind, Medium};
 use crate::app::State;
 use crate::rows;
 use crate::talks::Talks;
-use crate::text::t;
+use crate::text::{self, t};
 
 /// Rows are not cheap, and hardly anyone scrolls through all calls.
 const STEP: usize = 60;
@@ -38,16 +38,9 @@ fn csv<'a>(calls: impl Iterator<Item = &'a Call>) -> String {
         t("Phone"),
         t("Minutes"),
     ];
-    let mut out = String::from("\u{feff}");
-    let mut line = |cells: &[String]| {
-        let cells: Vec<_> = cells.iter().map(|c| cell(c)).collect();
-        out.push_str(&cells.join(","));
-        out.push_str("\r\n");
-    };
-    line(&head);
-    for call in calls {
+    let line = |call: &Call| {
         let text = |t: &Option<String>| t.clone().unwrap_or_default();
-        line(&[
+        vec![
             call.date
                 .map(|d| d.format("%F %H:%M").to_string())
                 .unwrap_or_default(),
@@ -57,23 +50,9 @@ fn csv<'a>(calls: impl Iterator<Item = &'a Call>) -> String {
             text(&call.line),
             text(&call.device),
             call.minutes.to_string(),
-        ]);
-    }
-    out
-}
-
-/// Quoted if needed. A name must not become a formula in a spreadsheet.
-fn cell(text: &str) -> String {
-    let formula = text.starts_with(['=', '@', '-', '+', '\t'])
-        && !text
-            .chars()
-            .all(|c| c.is_ascii_digit() || " +-/()*#".contains(c));
-    let text = format!("{}{text}", if formula { "'" } else { "" });
-    if text.contains(['"', ',', '\n', '\r', ';']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
-    } else {
-        text
-    }
+        ]
+    };
+    text::csv(std::iter::once(head.to_vec()).chain(calls.map(line)))
 }
 
 impl Calls {
@@ -246,23 +225,5 @@ impl Calls {
             self.content.add(group);
         }
         self.groups.replace(groups);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cell;
-
-    #[test]
-    fn cells() {
-        for (text, wanted) in [
-            ("Jonas", "Jonas"),
-            ("+49 171", "+49 171"),
-            ("A, \"B\"", "\"A, \"\"B\"\"\""),
-            ("=1+1", "'=1+1"),
-            ("-Chef-", "'-Chef-"),
-        ] {
-            assert_eq!(cell(text), wanted);
-        }
     }
 }

@@ -26,6 +26,7 @@ impl Preferences {
     pub fn new(app: &Rc<App>) -> Self {
         let general = adw::PreferencesGroup::new();
         general.add(&background_row(app));
+        general.add(&record_row(app));
 
         let notify = adw::PreferencesGroup::builder()
             .title(t("Notifications"))
@@ -52,6 +53,7 @@ impl Preferences {
             move |_| app.follow_devices()
         });
         notify.add(&devices);
+        notify.add(&notice(t("Internet Outages"), |n| &mut n.outages));
 
         let printer_button = gtk::Button::builder().valign(gtk::Align::Center).build();
         printer_button.connect_clicked({
@@ -313,6 +315,22 @@ fn music_row(app: &Rc<App>) -> adw::SwitchRow {
         move |row| {
             saved(&app, settings::set_pause_music(row.is_active()));
             app.follow_music();
+        }
+    });
+    row
+}
+
+fn record_row(app: &Rc<App>) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder()
+        .title(t("Record Data Usage and Outages"))
+        .subtitle(t("Only on this computer, for the page “Internet”"))
+        .active(settings::record())
+        .build();
+    row.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_record(row.is_active()));
+            app.follow_record();
         }
     });
     row

@@ -143,6 +143,26 @@ pub fn is_system(kind: &str) -> bool {
     .any(|s| kind.contains(s))
 }
 
+/// The newest first, over some days.
+fn event_log() -> String {
+    const EVENTS: [&str; 6] = [
+        "WLAN-Gerät angemeldet (5 GHz), 866 Mbit/s, Tablet, IP 192.168.178.31.",
+        "Anmeldung an der FRITZ!Box-Benutzeroberfläche von IP-Adresse 192.168.178.20.",
+        "Internetverbindung wurde erfolgreich hergestellt. IP-Adresse: 203.0.113.42",
+        "Internetverbindung wurde getrennt.",
+        "Die Systemzeit wurde erfolgreich aktualisiert von Zeitserver ntp.example.org.",
+        "WLAN-Gerät abgemeldet (2,4 GHz), Drucker, IP 192.168.178.25.",
+    ];
+    let now = chrono::Local::now().naive_local();
+    (0..90)
+        .map(|i| {
+            let at = now - chrono::TimeDelta::minutes(7 + 53 * i);
+            let text = EVENTS[usize::try_from(i).unwrap_or(0) % EVENTS.len()];
+            format!("{} {text}\n", at.format("%d.%m.%y %H:%M:%S"))
+        })
+        .collect()
+}
+
 /// `None` if this is not about settings.
 pub fn answer(
     config: &mut Config,
@@ -457,6 +477,7 @@ pub fn answer(
             config.ftp = on("NewFTPEnable");
             done
         }
+        "GetDeviceLog" => Ok(vec![("NewDeviceLog", event_log())]),
         "X_AVM-DE_GetConfigFile" => {
             config.backup_password = argument("NewX_AVM-DE_Password");
             Ok(vec![(

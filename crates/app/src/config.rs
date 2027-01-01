@@ -14,7 +14,7 @@ use klingeldraht_core::{Error, Router};
 
 use crate::app::{App, State, spawn};
 use crate::text::{self, fill, t};
-use crate::{rows, setup, shell};
+use crate::{event_log, rows, setup, shell};
 
 /// What the page shows. New rows only if this changes, they would move the
 /// focus.
@@ -329,7 +329,7 @@ impl Page {
             group.add(&link(
                 "changes-prevent-symbolic",
                 &t("Unlock…"),
-                &t("Updates, network, port forwardings, backup and restart"),
+                &t("Updates, network, port forwardings, event log, backup and restart"),
                 unlock,
                 app,
             ));
@@ -400,6 +400,13 @@ impl Page {
                 app,
             ));
         }
+        group.add(&link(
+            "view-list-symbolic",
+            &t("Event Log"),
+            &t("What the router has noted about itself"),
+            event_log::open,
+            app,
+        ));
         group.add(&link(
             "document-save-symbolic",
             &t("Back Up Settings…"),

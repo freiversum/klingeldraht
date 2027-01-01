@@ -5,6 +5,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::gio;
 use klingeldraht_core::faxes::Archive;
+use klingeldraht_core::record::Record;
 
 use crate::app::{App, State};
 use crate::calls::Calls;
@@ -233,6 +234,11 @@ impl Shell {
     /// Whether there are calls in the archive to delete.
     pub fn update_archive(&self, filled: bool) {
         self.calls.update_archive(filled);
+    }
+
+    /// `None` while nothing is recorded.
+    pub fn update_record(&self, record: Option<&Record>, filled: bool) {
+        self.internet.usage.update(record, filled);
     }
 
     pub fn update_config(&self, state: &State) {

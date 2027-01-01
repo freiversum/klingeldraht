@@ -40,12 +40,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Notification when an unknown device joins the home network
 - Wi-Fi: guest network with QR code, WPS
 - Internet: status, live data rates, addresses, values of the line
+- Data usage today, yesterday, this week and this month, with a chart of the last 30 days
+- Log of outages and new addresses, a notification when the internet is down and back,
+  both lists as CSV. On by default, can be switched off and deleted
 - VPN to home: takes over the WireGuard file of the router, creates a connection in
   NetworkManager that only you can use, and switches it. Only the home network or
   everything goes through it
 - Router settings: answering machines, call diversions, wake-up calls, Wi-Fi, and
   with full rights updates, time server, DHCP, port forwarding, network storage,
-  backup, reconnect and restart
+  backup, event log, reconnect and restart
 - Preferences on three pages: general, phone, fax
 - The Wi-Fi password is only readable after a click
 - Links that open the right page of the router's web interface

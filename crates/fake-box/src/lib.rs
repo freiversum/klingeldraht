@@ -70,6 +70,7 @@ struct Inner {
     calling: Mutex<bool>,
     guest_network: Mutex<bool>,
     config: Mutex<Config>,
+    line: Mutex<Line>,
     woken: Mutex<Vec<String>>,
     polls: Mutex<usize>,
     faxes: Mutex<Vec<capi::Fax>>,
@@ -96,6 +97,18 @@ struct Inner {
     sound: Mutex<usize>,
     /// Added to each piece of sound of a fax.
     pace: std::time::Duration,
+}
+
+/// The connection to the internet.
+#[derive(Debug)]
+struct Line {
+    connected: bool,
+    /// Seconds before `since`.
+    age: u64,
+    since: std::time::Instant,
+    address: &'static str,
+    /// Bytes since the start.
+    total: u64,
 }
 
 type Shared = Arc<Inner>;
@@ -173,6 +186,13 @@ impl FakeBox {
             calling: Mutex::default(),
             guest_network: Mutex::default(),
             config: Mutex::default(),
+            line: Mutex::new(Line {
+                connected: true,
+                age: 1_051_200,
+                since: std::time::Instant::now(),
+                address: "203.0.113.42",
+                total: 1 << 33,
+            }),
             woken: Mutex::default(),
             polls: Mutex::default(),
             faxes: Mutex::default(),
@@ -282,12 +302,25 @@ impl FakeBox {
         hang_up_dialled(&self.state)
     }
 
-    /// Someone calls in vain while nobody listens to the call monitor.
     /// Somebody deletes the list of calls.
     pub fn forget(&self) {
         *self.state.forgotten.lock().unwrap() = true;
     }
 
+    /// The internet fails, or is there again with another address.
+    pub fn set_online(&self, on: bool) {
+        let mut line = self.state.line.lock().unwrap();
+        line.connected = on;
+        line.age = 0;
+        line.since = std::time::Instant::now();
+        line.address = "203.0.113.77";
+    }
+
+    pub fn add_traffic(&self, bytes: u64) {
+        self.state.line.lock().unwrap().total += bytes;
+    }
+
+    /// Someone calls in vain while nobody listens to the call monitor.
     pub fn miss(&self, caller: &str) {
         self.state.missed.lock().unwrap().push(caller.to_owned());
     }
@@ -504,6 +537,7 @@ fn describe(services: &str) -> Response {
     xml(format!(
         "<?xml version=\"1.0\"?><root xmlns=\"urn:dslforum-org:device-1-0\"><device>\
          <deviceType>urn:dslforum-org:device:InternetGatewayDevice:1</deviceType>\
+         <UDN>uuid:00000000-0000-0000-0000-000000000000</UDN>\
          <friendlyName>Attrappe</friendlyName><modelName>FRITZ!Box 0000 (Attrappe)</modelName>\
          <serviceList>{services}</serviceList></device></root>"
     ))
@@ -741,7 +775,7 @@ async fn control(
             app || phone && action == "GetInfo"
         }
         // App logins only have the restricted configuration right.
-        "GetInfo" | "X_AVM-DE_WakeOnLANByMACAddress" => config,
+        "GetInfo" | "GetDeviceLog" | "X_AVM-DE_WakeOnLANByMACAddress" => config,
         // An app cannot register further apps.
         "RegisterApp" => user.app.is_none() && (config || phone),
         _ => phone,
@@ -1205,14 +1239,26 @@ async fn igd_control(State(state): State<Shared>, headers: HeaderMap, body: Byte
     let Some((kind, action, _)) = parse_call(&headers, &String::from_utf8_lossy(&body)) else {
         return fault(402);
     };
+    let (connected, uptime, address, total) = {
+        let line = state.line.lock().unwrap();
+        let uptime = line.age + line.since.elapsed().as_secs();
+        (line.connected, uptime, line.address, line.total)
+    };
     match action.as_str() {
         "GetStatusInfo" => answer(
             &kind,
             &action,
             &[
-                ("NewConnectionStatus", "Connected"),
+                (
+                    "NewConnectionStatus",
+                    if connected {
+                        "Connected"
+                    } else {
+                        "Disconnected"
+                    },
+                ),
                 ("NewLastConnectionError", "ERROR_NONE"),
-                ("NewUptime", "1051200"),
+                ("NewUptime", &if connected { uptime } else { 0 }.to_string()),
             ],
         ),
         "GetAddonInfos" => answer(
@@ -1224,6 +1270,8 @@ async fn igd_control(State(state): State<Shared>, headers: HeaderMap, body: Byte
                     "NewByteReceiveRate",
                     &data::rate(&state.polls, 10_525_000, 0),
                 ),
+                ("NewX_AVM_DE_TotalBytesReceived64", &total.to_string()),
+                ("NewX_AVM_DE_TotalBytesSent64", &(total / 8).to_string()),
             ],
         ),
         "GetCommonLinkProperties" => answer(
@@ -1237,7 +1285,8 @@ async fn igd_control(State(state): State<Shared>, headers: HeaderMap, body: Byte
             ],
         ),
         "GetExternalIPAddress" => {
-            answer(&kind, &action, &[("NewExternalIPAddress", "203.0.113.42")])
+            let address = if connected { address } else { "0.0.0.0" };
+            answer(&kind, &action, &[("NewExternalIPAddress", address)])
         }
         "X_AVM_DE_GetExternalIPv6Address" => answer(
             &kind,

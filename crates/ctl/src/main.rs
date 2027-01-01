@@ -263,6 +263,22 @@ async fn check(router: &Router) -> Result<bool, Error> {
             )
         }),
     );
+    let reading = match router.gateway().await {
+        Ok(gateway) => gateway.reading().await,
+        Err(e) => Err(e),
+    };
+    report(
+        "counters",
+        reading.map(|r| {
+            format!(
+                "bytes counted: {}, uptime known: {}, IPv4 {}, prefix {}",
+                r.total.is_some(),
+                r.uptime.is_some(),
+                r.ipv4.is_some(),
+                r.prefix.is_some()
+            )
+        }),
+    );
     report("line", router.line(carrier).await.map(|l| format!("{l:?}")));
     report(
         "wireless networks",

@@ -9,6 +9,7 @@ use crate::APP_ID;
 
 const GROUP: &str = "General";
 const BACKGROUND: &str = "background";
+const RECORD: &str = "record";
 const FAX: &str = "Fax";
 const PHONE: &str = "Phone";
 const VPN: &str = "VPN";
@@ -80,6 +81,8 @@ pub struct Notify {
     pub faxes: bool,
     /// New ones in the home network.
     pub devices: bool,
+    /// Of the internet connection.
+    pub outages: bool,
 }
 
 pub fn notify() -> Notify {
@@ -91,6 +94,7 @@ pub fn notify() -> Notify {
         missed: on("missed"),
         faxes: on("faxes"),
         devices: on("devices"),
+        outages: on("outages"),
     }
 }
 
@@ -101,6 +105,7 @@ pub fn set_notify(notify: &Notify) -> Result<(), String> {
     settings.set_boolean(NOTIFY, "missed", notify.missed);
     settings.set_boolean(NOTIFY, "faxes", notify.faxes);
     settings.set_boolean(NOTIFY, "devices", notify.devices);
+    settings.set_boolean(NOTIFY, "outages", notify.outages);
     std::fs::create_dir_all(file().parent().expect("a folder"))
         .and_then(|()| std::fs::write(file(), settings.to_data()))
         .map_err(|e| e.to_string())
@@ -226,6 +231,24 @@ pub fn gnome_names() -> bool {
 
 pub fn set_gnome_names(on: bool) -> Result<(), String> {
     set_phone("gnome-names", on)
+}
+
+/// Whether to write down data usage and outages.
+pub fn record() -> bool {
+    let settings = glib::KeyFile::new();
+    settings
+        .load_from_file(file(), glib::KeyFileFlags::NONE)
+        .and_then(|()| settings.boolean(GROUP, RECORD))
+        .unwrap_or(true)
+}
+
+pub fn set_record(on: bool) -> Result<(), String> {
+    let settings = glib::KeyFile::new();
+    let _ = settings.load_from_file(file(), glib::KeyFileFlags::KEEP_COMMENTS);
+    settings.set_boolean(GROUP, RECORD, on);
+    std::fs::create_dir_all(file().parent().expect("a folder"))
+        .and_then(|()| std::fs::write(file(), settings.to_data()))
+        .map_err(|e| e.to_string())
 }
 
 pub fn background() -> bool {

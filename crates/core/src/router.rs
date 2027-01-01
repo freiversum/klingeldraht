@@ -11,6 +11,7 @@ use crate::mesh::{self, Mesh};
 use crate::messages::{self, Machine, Message};
 use crate::number::Region;
 use crate::phonebook::{self, Book, Contact, Directory, Number};
+use crate::record;
 use crate::wlan::{self, Network, Wps};
 use crate::{Access, Error, access, download, wake, xml};
 
@@ -893,6 +894,37 @@ impl Gateway<'_> {
                 let prefix = internet::address(&o, "NewIPv6Prefix")?;
                 Some(format!("{prefix}/{}", o.get("NewPrefixLength")?.trim()))
             }),
+        })
+    }
+
+    /// What [`record`] writes down.
+    pub async fn reading(&self) -> Result<record::Reading, Error> {
+        const CONNECTION: &str = "WANIPConnection:1";
+        let router = self
+            .description
+            .device
+            .udn
+            .clone()
+            .ok_or_else(|| Error::Answer("UDN is missing".into()))?;
+        let status = self.call(CONNECTION, "GetStatusInfo").await?;
+        let counter = self
+            .call("WANCommonInterfaceConfig:1", "GetAddonInfos")
+            .await?;
+        let total = |name| counter.get(name)?.trim().parse().ok();
+        let v4 = self.call(CONNECTION, "GetExternalIPAddress").await.ok();
+        let prefix = self.call(CONNECTION, "X_AVM_DE_GetIPv6Prefix").await.ok();
+        let uptime = internet::number(&status, "NewUptime");
+        Ok(record::Reading {
+            router,
+            at: record::now(),
+            connected: status.get("NewConnectionStatus") == Some("Connected"),
+            uptime: (uptime > 0).then(|| Duration::from_secs(uptime)),
+            // The other counters start again after four gigabytes.
+            total: total("NewX_AVM_DE_TotalBytesReceived64")
+                .zip(total("NewX_AVM_DE_TotalBytesSent64"))
+                .map(|(down, up)| record::Volume { down, up }),
+            ipv4: v4.and_then(|o| internet::address(&o, "NewExternalIPAddress")),
+            prefix: prefix.and_then(|o| internet::address(&o, "NewIPv6Prefix")),
         })
     }
 

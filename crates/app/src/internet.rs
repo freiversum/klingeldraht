@@ -12,6 +12,7 @@ use klingeldraht_core::internet::{Carrier, Internet, Line, Rates};
 use crate::app::{self, App, State};
 use crate::rows;
 use crate::text::{self, fill, t};
+use crate::usage::Usage;
 use crate::vpn;
 
 /// The curve starts with half a minute and grows to two, in steps of the
@@ -32,6 +33,7 @@ pub struct Page {
     addresses: Group,
     line: Group,
     vpn: vpn::Group,
+    pub usage: Rc<Usage>,
 }
 
 /// Rows with a name and a value, only made anew when a name changes.
@@ -127,10 +129,15 @@ impl Page {
         content.add(&top);
         let vpn = vpn::Group::new(app);
         content.add(&vpn.group);
+        let usage = Usage::new();
+        content.add(&usage.volume);
         content.add(&addresses.group);
         content.add(&line.group);
+        content.add(&usage.log);
         let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
+        let header = adw::HeaderBar::new();
+        header.pack_end(&usage.menu);
+        view.add_top_bar(&header);
         view.set_content(Some(&content));
         Self {
             view,
@@ -141,6 +148,7 @@ impl Page {
             addresses,
             line,
             vpn,
+            usage,
         }
     }
 

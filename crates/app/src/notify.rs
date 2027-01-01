@@ -218,6 +218,25 @@ pub fn many_joined(application: &adw::Application, count: usize) {
     application.send_notification(Some("devices"), &notification);
 }
 
+const INTERNET: &str = "internet";
+
+pub fn offline(application: &adw::Application) {
+    let notification = gio::Notification::new(&t("The internet connection is down"));
+    notification.set_body(Some(&t("The router is there, but has no connection")));
+    notification.set_icon(&gio::ThemedIcon::new("network-offline-symbolic"));
+    notification.set_default_action("app.show-internet");
+    application.send_notification(Some(INTERNET), &notification);
+}
+
+/// Takes the place of the one before.
+pub fn online(application: &adw::Application, outage: &str) {
+    let notification = gio::Notification::new(&t("The internet connection is back"));
+    notification.set_body(Some(outage));
+    notification.set_icon(&gio::ThemedIcon::new("network-transmit-receive-symbolic"));
+    notification.set_default_action("app.show-internet");
+    application.send_notification(Some(INTERNET), &notification);
+}
+
 /// Takes the place of the one with the button.
 pub fn blocked(application: &adw::Application, mac: &str, name: &str, failure: Option<&str>) {
     let notification = gio::Notification::new(&fill(

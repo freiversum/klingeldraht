@@ -84,6 +84,36 @@ pub fn bits(rate: u64) -> String {
     }
 }
 
+/// An amount of data.
+pub fn bytes(amount: u64) -> String {
+    gtk::glib::format_size(amount).replace(' ', "\u{a0}")
+}
+
+/// A file for spreadsheets. A name must not become a formula in there.
+pub fn csv(lines: impl IntoIterator<Item = Vec<String>>) -> String {
+    let mut out = String::from("\u{feff}");
+    for line in lines {
+        let cells: Vec<_> = line.iter().map(|c| cell(c)).collect();
+        out.push_str(&cells.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// Quoted if needed.
+fn cell(text: &str) -> String {
+    let formula = text.starts_with(['=', '@', '-', '+', '\t'])
+        && !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-/()*#".contains(c));
+    let text = format!("{}{text}", if formula { "'" } else { "" });
+    if text.contains(['"', ',', '\n', '\r', ';']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text
+    }
+}
+
 pub fn since(time: std::time::Duration) -> String {
     let minutes = time.as_secs() / 60;
     let (template, count) = match minutes {
@@ -105,7 +135,7 @@ pub fn since(time: std::time::Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{bits, tenths};
+    use super::{bits, cell, tenths};
 
     #[test]
     fn numbers() {
@@ -123,5 +153,18 @@ mod tests {
         }
         assert_eq!(tenths(-184), "−18.4");
         assert_eq!(tenths(-4), "−0.4");
+    }
+
+    #[test]
+    fn cells() {
+        for (text, wanted) in [
+            ("Jonas", "Jonas"),
+            ("+49 171", "+49 171"),
+            ("A, \"B\"", "\"A, \"\"B\"\"\""),
+            ("=1+1", "'=1+1"),
+            ("-Chef-", "'-Chef-"),
+        ] {
+            assert_eq!(cell(text), wanted);
+        }
     }
 }

@@ -7,6 +7,7 @@ mod contacts;
 mod device;
 mod devices;
 mod dial;
+mod event_log;
 mod fax;
 mod fax_send;
 mod fax_test;
@@ -28,6 +29,7 @@ mod shell;
 mod sound;
 mod talks;
 mod text;
+mod usage;
 mod vpn;
 mod wifi;
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Goes through the setup and some calls, for run.sh."""
+import datetime
 import json
 import os
 import re
@@ -865,6 +866,110 @@ def address_book():
     call(name, path, f"{eds}.AddressBook.Close")
 
 
+def record():
+    """A month of usage, as if the app had run all the time."""
+    now = datetime.datetime.now().replace(microsecond=0)
+    parts = [18, 28, 14, 44, 62, 24, 16, 22, 38, 12, 30, 56, 70, 26, 18, 20, 34, 24, 42, 66, 76, 32, 16, 24, 48, 82, 72,
+             36, 22, 14]
+    days = {str((now - datetime.timedelta(days=29 - i)).date()): {"down": n * 900_000_000, "up": n * 110_000_000}
+            for i, n in enumerate(parts)}
+    since = now - datetime.timedelta(seconds=1051200)
+    events = [{"Outage": {"from": None, "to": (since - datetime.timedelta(days=9 - i)).isoformat()}} for i in range(6)]
+    events += [{"Outage": {"from": (since - datetime.timedelta(minutes=7)).isoformat(), "to": since.isoformat()}},
+               {"Address": {"at": since.isoformat(), "address": "203.0.113.42"}}]
+    folder = f"{os.environ['XDG_DATA_HOME']}/klingeldraht"
+    os.makedirs(folder, exist_ok=True)
+    with open(f"{folder}/connection.json", "w") as f:
+        json.dump({"days": days, "events": events, "since": since.isoformat(), "ipv4": "203.0.113.42"}, f)
+
+
+def line():
+    home = os.environ["HOME"]
+    go("Internet")
+    see("Datenverbrauch")
+    see("14,1 GB")
+    see("22,2 GB")
+    see("Höchstwert 82,8 GB")
+    time.sleep(1)
+    shot("110-internet")
+    fake.write("traffic\n")
+    see("17,5 GB")
+    for _ in range(16):
+        key(0xFF09)
+    see("Ausfall von 7 Minuten")
+    see("Neue Adresse 203.0.113.42")
+    time.sleep(0.5)
+    shot("111-log")
+    open_row("Ältere Einträge anzeigen")
+    gone("Ältere Einträge anzeigen")
+
+    since = len(notes())
+    fake.write("offline\n")
+    note("AddNotification", "Die Internetverbindung ist unterbrochen", since)
+    see("Keine Verbindung")
+    fake.write("online\n")
+    note("AddNotification", "Die Internetverbindung ist wieder da", since)
+    see("Neue Adresse 203.0.113.77")
+    shot("112-after-outage")
+
+    node("Weitere Optionen", "toggle button").get_action_iface().do_action(0)
+    see("Verbindungsprotokoll exportieren …")
+    shot("113-menu")
+    key(0xFF1B)
+    time.sleep(0.5)
+    day = datetime.date.today()
+    action("export-usage")
+    see("Datei gespeichert")
+    action("export-connection")
+    until(lambda: os.path.exists(f"{home}/Verbindungsprotokoll {day}.csv"), "no file")
+    usage = open(f"{home}/Datenverbrauch {day}.csv", encoding="utf-8-sig").read()
+    log = open(f"{home}/Verbindungsprotokoll {day}.csv", encoding="utf-8-sig").read()
+    assert len(usage.splitlines()) == 31 and str(day) in usage, usage
+    assert "Neue Adresse" in log and ",7," in log, log
+
+    go("Box-Einstellungen")
+    open_row("Entsperren …")
+    see("Volle Rechte nötig")
+    time.sleep(0.6)
+    password("Beispiel-1")
+    press("Entsperren")
+    see("FRITZ!OS 8.54")
+    open_row("Ereignisprotokoll")
+    see("Internetverbindung wurde getrennt.")
+    time.sleep(0.6)
+    shot("114-events")
+    press("Suchen")
+    time.sleep(0.5)
+    for letter in "drucker":
+        key(ord(letter))
+    gone("Internetverbindung wurde getrennt.")
+    see("WLAN-Gerät abgemeldet")
+    shot("115-search")
+    press("Speichern unter …")
+    until(lambda: os.path.exists(f"{home}/Ereignisprotokoll {day}.txt"), "no file")
+    assert len(open(f"{home}/Ereignisprotokoll {day}.txt").read().splitlines()) == 90
+    ok("saves the whole log")
+    key(0xFF1B)
+    time.sleep(0.5)
+    press("Zurück")
+    time.sleep(0.5)
+
+    action("delete-record")
+    see("Aufzeichnungen löschen?")
+    press("Löschen")
+    see("Aufzeichnungen gelöscht")
+    preferences()
+    see("Datenverbrauch und Ausfälle aufzeichnen")
+    shot("116-preferences")
+    switch("Datenverbrauch und Ausfälle aufzeichnen")
+    close("Benachrichtigungen")
+    time.sleep(0.5)
+    go("Internet")
+    see("Adressen")
+    gone("Datenverbrauch")
+    ok("stops when switched off")
+
+
 def books():
     home = os.environ["HOME"]
     file = f"{home}/kontakte.vcf"
@@ -1124,6 +1229,8 @@ def key(symbol):
 
 
 key(0xFFE1)  # Shift
+if os.environ.get("LINE") or os.environ.get("SHOTS"):
+    record()
 app = subprocess.Popen([binary])
 see("Mit der Box verbinden")
 see("FRITZ!Box 0000")
@@ -1134,7 +1241,7 @@ see("Benutzername oder Kennwort ist falsch.")
 shot("2-wrong-password")
 password("Beispiel-1")
 press("Verbinden")
-if os.environ.get("LOOK") and not any(map(os.environ.get, ("VPN", "PHONE", "BOOKS"))):  # only the pages, with the call monitor off
+if os.environ.get("LOOK") and not any(map(os.environ.get, ("VPN", "PHONE", "BOOKS", "LINE"))):  # only the pages, with the call monitor off
     see("#96*5*")
     shot("3-monitor-off")
     press("Später einrichten")
@@ -1177,7 +1284,7 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN", "PHONE", "BOOKS"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN", "PHONE", "BOOKS", "LINE"))):
     pages()
     action("quit")
     app.wait(5)
@@ -1189,6 +1296,11 @@ if os.environ.get("PHONE"):
     sys.exit()
 if os.environ.get("BOOKS"):
     books()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("LINE"):
+    line()
     action("quit")
     app.wait(5)
     sys.exit()

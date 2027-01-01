@@ -173,6 +173,24 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - `BOOKS=1 build-aux/ui-test/run.sh` uses the real Evolution Data Server with an invented
   contact in a session of its own, so it has to be installed for the test.
 
+## Data usage and outages
+
+- The records are `connection.json` in `~/.local/share/klingeldraht`, readable only by you
+  and not encrypted: volume per day for 400 days and the last 500 events. *Delete Records…*
+  in the menu of the page *Internet* removes them, switching the recording off only hides
+  them. Disconnecting from the router keeps them.
+- Once a minute, also without a window, the app asks over UPnP for the state, the time
+  connected, the address and the two 64-bit byte counters. This needs no login.
+- The counters make up for the time the app was not running. What came in over several days
+  is shared evenly among them. When the router restarts, they begin at zero, and what came
+  between the last look and the restart is lost.
+- The time connected tells when the connection was made anew while nobody looked. How long
+  the outage took is unknown then.
+- An outage is reported when two looks in a row see it. Shorter ones are only in the log.
+- A router that cannot be reached is no outage, the computer may be somewhere else. Readings
+  of a router with another UDN are left out.
+- `LINE=1 build-aux/ui-test/run.sh` tests all this with a made-up month.
+
 ## Notifications
 
 GNOME only shows them for apps with an installed desktop file, whose `Exec` can be

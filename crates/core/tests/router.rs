@@ -717,3 +717,42 @@ async fn name_in_the_internet() {
     fake.set_name("");
     assert!(router.outside_names().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn writes_down_the_connection() {
+    use klingeldraht_core::record::{self, Change, Event, Record};
+    let fake = FakeBox::start().await.unwrap();
+    let folder = std::env::temp_dir().join(format!("kld-router-record-{}", std::process::id()));
+    let mut record = Record::open(&folder).unwrap();
+    let read = async || record::read(&endpoint(&fake)).await.unwrap();
+    record.add(&read().await).unwrap();
+    fake.add_traffic(8_000);
+    record.add(&read().await).unwrap();
+    let today = record.days().last().unwrap().1;
+    assert_eq!((today.down, today.up), (8_000, 1_000));
+    fake.set_online(false);
+    assert_eq!(record.add(&read().await).unwrap(), None);
+    assert_eq!(record.add(&read().await).unwrap(), Some(Change::Down));
+    fake.set_online(true);
+    assert!(matches!(
+        record.add(&read().await).unwrap(),
+        Some(Change::Up(_))
+    ));
+    let events: Vec<_> = record.events().collect();
+    assert!(
+        matches!(events[..], [Event::Address { address, .. }, Event::Outage { .. }] if address == "203.0.113.77"),
+        "{events:?}"
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[tokio::test]
+async fn event_log_needs_all_rights() {
+    let fake = FakeBox::start().await.unwrap();
+    let (_, app) = app(&fake).await;
+    assert!(matches!(app.event_log().await, Err(Error::NotPermitted)));
+    let full = login(&fake, "jonas", PASSWORD).await.unwrap();
+    let log = full.event_log().await.unwrap();
+    assert_eq!(log.len(), 90);
+    assert!(log.iter().all(|e| e.date.is_some()) && log[0].date > log[1].date);
+}

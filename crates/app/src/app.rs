@@ -23,6 +23,7 @@ use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::messages::Message;
 use klingeldraht_core::missed::Missed;
 use klingeldraht_core::phonebook::Contact;
+use klingeldraht_core::record::{self, Change, Record};
 use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Ringing, Talk};
 use klingeldraht_core::wlan::Network;
 use klingeldraht_core::{Access, Endpoint, Error, Router};
@@ -36,6 +37,7 @@ use crate::phone::{self, Phone};
 use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
 use crate::text::{self, fill, t};
+use crate::usage;
 use crate::vpn::{self, Vpn};
 use crate::{address_book, books};
 use crate::{
@@ -97,6 +99,18 @@ pub fn interval() -> Duration {
         return Duration::from_millis(ms);
     }
     internet::INTERVAL
+}
+
+/// Time between two looks at what is recorded, also without a window.
+fn record_interval() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("KLINGELDRAHT_RECORD")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(60)
 }
 
 /// The home network. Only read while a page shows it.
@@ -223,6 +237,9 @@ pub struct App {
     faxes: RefCell<Archive>,
     /// `None` if the file cannot be read.
     calls: RefCell<Option<CallArchive>>,
+    /// The same.
+    record: RefCell<Option<Record>>,
+    record_watch: RefCell<Option<glib::JoinHandle<()>>>,
     /// When GNOME Contacts were asked for names.
     names_at: Cell<Option<Instant>>,
     missed: RefCell<Missed>,
@@ -277,6 +294,12 @@ impl App {
                     .inspect_err(|e| eprintln!("klingeldraht: archive: {e}"))
                     .ok(),
             ),
+            record: RefCell::new(
+                Record::open(&glib::user_data_dir().join("klingeldraht"))
+                    .inspect_err(|e| eprintln!("klingeldraht: record: {e}"))
+                    .ok(),
+            ),
+            record_watch: RefCell::default(),
             names_at: Cell::default(),
             missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
             music: Rc::default(),
@@ -558,6 +581,7 @@ impl App {
         phone::load(self);
         self.load_names();
         self.follow_devices();
+        self.follow_record();
         self.update_hold();
         self.refresh(true);
     }
@@ -768,6 +792,75 @@ impl App {
                 glib::ControlFlow::Continue
             },
         )));
+    }
+
+    /// Writes down usage and outages, or stops that.
+    pub fn follow_record(self: &Rc<Self>) {
+        if let Some(watch) = self.record_watch.take() {
+            watch.abort();
+        }
+        if settings::record() && self.record.borrow().is_none() {
+            self.toast(&t("The records cannot be read"));
+        } else if let Some(endpoint) = self.endpoint().filter(|_| settings::record()) {
+            let (sender, mut readings) = mpsc::channel(1);
+            spawn(record::watch(endpoint, record_interval(), sender));
+            let app = self.clone();
+            let watch = glib::spawn_future_local(async move {
+                while let Some(reading) = readings.recv().await {
+                    app.take_down(&reading);
+                }
+            });
+            self.record_watch.replace(Some(watch));
+        }
+        self.refresh_record();
+    }
+
+    fn take_down(&self, reading: &record::Reading) {
+        let change = self.record.borrow_mut().as_mut().map(|r| r.add(reading));
+        match change {
+            Some(Ok(Some(change))) if settings::notify().outages => match change {
+                Change::Down => notify::offline(&self.application),
+                Change::Up(time) => notify::online(&self.application, &usage::outage(time)),
+            },
+            Some(Err(e)) => eprintln!("klingeldraht: record: {e}"),
+            _ => {}
+        }
+        self.refresh_record();
+    }
+
+    fn refresh_record(&self) {
+        if let Some(window) = &*self.window.borrow() {
+            let record = self.record.borrow();
+            let filled = record.as_ref().is_some_and(|r| !r.is_empty());
+            window
+                .shell
+                .update_record(record.as_ref().filter(|_| settings::record()), filled);
+        }
+    }
+
+    fn delete_record(self: &Rc<Self>) {
+        let app = self.clone();
+        self.ask(
+            &t("Delete Records?"),
+            &t("Data usage and the connection log of this computer are gone for good."),
+            Some((&t("Delete"), adw::ResponseAppearance::Destructive)),
+            move || {
+                let result = app.record.borrow_mut().as_mut().map(Record::delete);
+                match result {
+                    Some(Err(e)) => app.toast(&fill(&t("Not deleted: {}"), &e.to_string())),
+                    _ => app.toast(&t("Records deleted")),
+                }
+                app.refresh_record();
+            },
+        );
+    }
+
+    fn export_record(self: &Rc<Self>, title: &str, table: fn(&Record) -> String) {
+        let Some(table) = self.record.borrow().as_ref().map(table) else {
+            return;
+        };
+        let name = format!("{title} {}.csv", Local::now().format("%F"));
+        self.save_file(&name, table.into_bytes(), t("File saved"));
     }
 
     fn look_for_devices(self: &Rc<Self>) {
@@ -1862,6 +1955,7 @@ impl App {
                 .shell
                 .update_fax_job(self.sending.borrow().as_ref().map(|s| &s.job));
         }
+        self.refresh_record();
         if self.commands.borrow().is_some() {
             self.go_home();
         } else {
@@ -1972,6 +2066,17 @@ impl App {
                 };
                 let name = format!("{} {}.csv", t("Calls"), Local::now().format("%F"));
                 app.save_file(&name, table.into_bytes(), t("Calls saved"));
+            }),
+            entry("export-usage", None, |app, _| {
+                app.export_record(&t("Data Usage"), usage::volume_table);
+            }),
+            entry("export-connection", None, |app, _| {
+                app.export_record(&t("Connection Log"), usage::log_table);
+            }),
+            entry("delete-record", None, |app, _| app.delete_record()),
+            entry("show-internet", None, |app, _| {
+                app.show();
+                app.open(shell::INTERNET);
             }),
             entry("delete-archive", None, |app, _| app.delete_archive()),
             entry("save-message", Some("(uu)"), |app, target| {
@@ -2526,6 +2631,10 @@ impl App {
             eprintln!("klingeldraht: known devices: {e}");
         }
         self.follow_devices();
+        if let Some(Err(e)) = self.record.borrow_mut().as_mut().map(Record::release) {
+            eprintln!("klingeldraht: record: {e}");
+        }
+        self.follow_record();
         self.unclear.set(false);
         self.ringing.borrow_mut().clear();
         self.music.resume();
