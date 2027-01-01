@@ -13,6 +13,8 @@ use crate::{Failed, Line, cancels_echo, sink, source};
 const JITTER: u32 = 60;
 /// The canceller only knows a few rates. This one is all the codecs have.
 const RATE: i32 = 16_000;
+/// More packets than the system keeps.
+const STALE: usize = 4096;
 /// How often the socket looks whether the call is over.
 const LOOK: Duration = Duration::from_millis(200);
 
@@ -193,6 +195,15 @@ impl Talk {
         self.running = None;
         // Only the other side gets through from now on.
         self.line.socket.connect(self.media.address)?;
+        // What came in while nobody listened, such as music on hold.
+        self.line.socket.set_nonblocking(true)?;
+        let mut old = [0; 2048];
+        for _ in 0..STALE {
+            if self.line.socket.recv(&mut old).is_err() {
+                break;
+            }
+        }
+        self.line.socket.set_nonblocking(false)?;
         let pipeline = gst::Pipeline::new();
         let mute = gst::ElementFactory::make("volume")
             .property("mute", self.muted)

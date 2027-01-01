@@ -16,11 +16,12 @@ use crate::news::News;
 use crate::talks::Talks;
 use crate::text::{self, fill, t};
 use crate::wifi::Guest;
-use crate::{internet, rows, setup, shell, vpn, wifi};
+use crate::{internet, rows, setup, shell, spam, vpn, wifi};
 
 const LATEST: usize = 5;
 
 pub struct Home {
+    app: Rc<App>,
     pub view: adw::ToolbarView,
     banner: adw::Banner,
     router: adw::ActionRow,
@@ -142,6 +143,7 @@ impl Home {
         view.add_top_bar(&banner);
         view.set_content(Some(&content.view));
         Self {
+            app: app.clone(),
             view,
             banner,
             router,
@@ -262,7 +264,7 @@ impl Home {
         let calls: Vec<_> = state
             .listed()
             .take(LATEST)
-            .map(|c| rows::call_row(c, true, false))
+            .map(|c| rows::call_row(c, &spam::mark(&self.app, c), true, false))
             .collect();
         self.calls.show(if calls.is_empty() {
             vec![rows::placeholder(&t("No calls yet"))]

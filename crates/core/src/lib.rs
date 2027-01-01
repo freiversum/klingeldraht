@@ -1,7 +1,7 @@
 //! Everything Klingeldraht knows about the router, without a user interface.
 //!
 //! Only documented interfaces are used: TR-064, UPnP IGD, and the call
-//! monitor on port 1012. Nothing in this crate logs names or phone numbers.
+//! monitor on port 1012. Only [`spam`] talks to somebody else. Nothing in this crate logs names or phone numbers.
 
 pub mod access;
 pub mod archive;
@@ -29,6 +29,7 @@ pub mod phonebook;
 pub mod record;
 pub mod router;
 pub mod service;
+pub mod spam;
 pub mod vcard;
 pub mod vpn;
 pub mod wake;

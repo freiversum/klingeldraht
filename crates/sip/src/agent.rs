@@ -70,6 +70,17 @@ pub enum Command {
     },
     /// Whatever state it is in.
     HangUp(u32),
+    /// Or takes it back.
+    Hold {
+        id: u32,
+        on: bool,
+    },
+    /// Brings the two at the other ends together and leaves. `held` is the
+    /// one that was there first.
+    Join {
+        held: u32,
+        other: u32,
+    },
     /// Start over, after a suspend or in another network.
     Reconnect,
 }
@@ -92,6 +103,15 @@ pub enum Event {
         media: Media,
     },
     Answered(u32),
+    /// If the router does not want to know about it, this counts nevertheless:
+    /// then it is only silent.
+    Held {
+        id: u32,
+        on: bool,
+    },
+    /// Whether the two talk to each other now. If not, both calls are as they
+    /// were before.
+    Joined(bool),
     Ended {
         id: u32,
         end: End,
@@ -114,6 +134,10 @@ const RING: Duration = Duration::from_secs(300);
 const EXPIRES: u32 = 600;
 const RETRY_MIN: Duration = Duration::from_secs(4);
 const RETRY_MAX: Duration = Duration::from_secs(60);
+/// The router may need a while to bring two calls together.
+const JOIN: Duration = Duration::from_secs(10);
+/// It has said no, but routers were seen that do it nevertheless.
+const DOUBT: Duration = Duration::from_secs(3);
 const ALLOW: &str = "INVITE, ACK, CANCEL, BYE, OPTIONS, UPDATE, INFO, NOTIFY";
 /// Old answers, in case a request comes again.
 const ANSWERS: usize = 32;
@@ -125,6 +149,9 @@ enum Purpose {
     Register,
     Unregister,
     Invite(u32),
+    /// A call goes on hold, or back.
+    Hold(u32, bool),
+    Join,
     /// Nothing depends on its answer.
     Rest,
 }
@@ -175,6 +202,21 @@ struct Call {
     local: Option<Local>,
     media: Option<Media>,
     unconfirmed: Option<Unconfirmed>,
+    /// Who of both has made up the id of the call.
+    ours: bool,
+    /// Counts the descriptions of the sound from here.
+    version: u32,
+    held: bool,
+    /// To try later, when both sides wanted to change something at once.
+    hold_at: Option<(Instant, bool)>,
+}
+
+/// Two calls that are about to become one.
+struct Join {
+    calls: [u32; 2],
+    deadline: Instant,
+    /// The router says it worked.
+    done: bool,
 }
 
 struct Agent {
@@ -192,6 +234,7 @@ struct Agent {
     challenge: Option<(Challenge, u32)>,
     pending: HashMap<String, Pending>,
     calls: HashMap<u32, Call>,
+    join: Option<Join>,
     answers: VecDeque<(String, Vec<u8>)>,
     renew: Option<Instant>,
     delay: Duration,
@@ -302,6 +345,7 @@ pub async fn run(
             challenge: None,
             pending: HashMap::new(),
             calls: HashMap::new(),
+            join: None,
             answers: VecDeque::new(),
             renew: None,
             delay,
@@ -503,8 +547,17 @@ impl Agent {
     }
 
     fn end(&mut self, id: u32, end: End) {
-        if self.calls.remove(&id).is_some() {
-            self.out.push(Event::Ended { id, end });
+        if self.calls.remove(&id).is_none() {
+            return;
+        }
+        self.out.push(Event::Ended { id, end });
+        let over = self
+            .join
+            .as_ref()
+            .is_some_and(|j| !j.calls.iter().any(|c| self.calls.contains_key(c)));
+        if over {
+            self.join = None;
+            self.out.push(Event::Joined(true));
         }
     }
 
@@ -536,12 +589,22 @@ impl Agent {
                         local: Some(local),
                         media: None,
                         unconfirmed: None,
+                        ours: true,
+                        version: 1,
+                        held: false,
+                        hold_at: None,
                     },
                 );
                 self.invite(id, false).await;
             }
             Command::Answer { id, local } => self.answer_call(id, local).await,
-            Command::HangUp(id) => self.hang_up(id).await,
+            Command::HangUp(id) => {
+                // Else it would look as if the two were together now.
+                self.join = None;
+                self.hang_up(id).await;
+            }
+            Command::Hold { id, on } => self.hold(id, on, false).await,
+            Command::Join { held, other } => self.join(held, other).await,
             Command::Reconnect => {}
         }
     }
@@ -557,8 +620,159 @@ impl Agent {
         request
             .add("Contact", self.contact.clone())
             .add("Allow", ALLOW)
-            .with_body("application/sdp", sdp::offer(here, local));
+            .with_body("application/sdp", sdp::offer(here, local, 1, false));
         self.request(request, Purpose::Invite(id), authorized).await;
+    }
+
+    async fn hold(&mut self, id: u32, on: bool, authorized: bool) {
+        let asked = self
+            .pending
+            .values()
+            .any(|p| matches!(p.purpose, Purpose::Hold(of, _) if of == id));
+        let here = self.here;
+        let Some(call) = self
+            .calls
+            .get_mut(&id)
+            .filter(|c| c.stage == Stage::Talking)
+        else {
+            return;
+        };
+        // One change after the other.
+        if asked || call.unconfirmed.is_some() {
+            call.hold_at = Some((Instant::now() + T1, on));
+            return;
+        }
+        call.hold_at = None;
+        if call.held == on {
+            self.out.push(Event::Held { id, on });
+            return;
+        }
+        let (Some(local), Some(media)) = (&call.local, &call.media) else {
+            return;
+        };
+        call.version += 1;
+        // No reason to talk about the codec again.
+        let local = Local {
+            port: local.port,
+            codecs: vec![media.codec],
+        };
+        let body = sdp::offer(here, &local, call.version, on);
+        let Some(mut request) = self.in_call(id, "INVITE") else {
+            return;
+        };
+        request
+            .add("Contact", self.contact.clone())
+            .add("Allow", ALLOW)
+            .with_body("application/sdp", body);
+        self.request(request, Purpose::Hold(id, on), authorized)
+            .await;
+    }
+
+    /// The router has answered.
+    async fn holds(&mut self, id: u32, on: bool, answer: &Message, code: u16) {
+        let Some(call) = self.calls.get_mut(&id) else {
+            return;
+        };
+        match code {
+            200..300 => {
+                let codecs = call.local.as_ref().map_or(&[][..], |l| &l.codecs);
+                if let Some(media) = sdp::read(&answer.body, codecs)
+                    && call.media.as_ref() != Some(&media)
+                {
+                    call.media = Some(media.clone());
+                    self.out.push(Event::Media { id, media });
+                }
+                call.held = on;
+                self.confirm(id).await;
+            }
+            // Who made the call waits longer, so that only one tries again.
+            491 => {
+                let wait = Duration::from_millis(if call.ours { 2500 } else { 1000 });
+                let wanted = call.hold_at.map_or(on, |(_, wanted)| wanted);
+                call.hold_at = Some((Instant::now() + wait, wanted));
+                return;
+            }
+            408 | 481 => {
+                self.bye(id).await;
+                return self.end(id, End::Unreachable);
+            }
+            _ => call.held = on,
+        }
+        self.out.push(Event::Held { id, on });
+    }
+
+    /// Asks the router to put the one on hold in our place in the other call
+    /// (RFC 3515 and 3891).
+    async fn join(&mut self, held: u32, other: u32) {
+        let talks = |id| {
+            self.calls
+                .get(&id)
+                .filter(|c| c.stage == Stage::Talking && self.join.is_none())
+        };
+        let (Some(_), Some(target)) = (talks(held), talks(other)) else {
+            self.out.push(Event::Joined(false));
+            return;
+        };
+        let part = |value: &str| {
+            let mut text = String::new();
+            for byte in value.bytes() {
+                match byte {
+                    b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'.' | b'_' => {
+                        text.push(char::from(byte));
+                    }
+                    byte => text.push_str(&format!("%{byte:02X}")),
+                }
+            }
+            text
+        };
+        let tag = |value| message::parameter(value, "tag").unwrap_or_default();
+        let replaces = format!(
+            "{};to-tag={};from-tag={}",
+            target.call_id,
+            tag(&target.there),
+            tag(&target.here)
+        );
+        let to = format!(
+            "<{}?Replaces={}>",
+            message::uri(&target.there),
+            part(&replaces)
+        );
+        let from = format!("<{}>", self.address());
+        let contact = self.contact.clone();
+        let Some(mut request) = self.in_call(held, "REFER") else {
+            return;
+        };
+        request
+            .add("Contact", contact)
+            .add("Refer-To", to)
+            .add("Referred-By", from);
+        self.join = Some(Join {
+            calls: [held, other],
+            deadline: Instant::now() + JOIN,
+            done: false,
+        });
+        self.request(request, Purpose::Join, false).await;
+    }
+
+    /// What counts is whether the calls end. Some routers say no and do it.
+    fn join_within(&mut self, time: Duration, done: bool) {
+        if let Some(join) = &mut self.join {
+            join.deadline = join.deadline.min(Instant::now() + time);
+            join.done |= done;
+        }
+    }
+
+    /// How the router got on with it, as the first line of an answer.
+    fn join_news(&mut self, news: &str) {
+        let code = news
+            .strip_prefix("SIP/2.0 ")
+            .and_then(|n| n.get(..3))
+            .and_then(|c| c.parse().ok());
+        match code {
+            Some(200..300) => self.join_within(DOUBT, true),
+            Some(300..) => self.join_within(DOUBT, false),
+            _ => {}
+        }
     }
 
     /// A request that belongs to this call.
@@ -691,7 +905,7 @@ impl Agent {
             .set("To", call.here.clone())
             .add("Contact", contact)
             .add("Allow", ALLOW)
-            .with_body("application/sdp", sdp::answer(here, &local, &media));
+            .with_body("application/sdp", sdp::answer(here, &local, &media, 1));
         call.stage = Stage::Talking;
         call.local = Some(local);
         call.media = Some(media.clone());
@@ -712,7 +926,18 @@ impl Agent {
             .values()
             .filter_map(|c| c.unconfirmed.as_ref())
             .map(|u| u.again.min(u.deadline));
-        pending.chain(unconfirmed).chain(self.renew).min()
+        let holds = self
+            .calls
+            .values()
+            .filter_map(|c| c.hold_at)
+            .map(|(at, _)| at);
+        let join = self.join.as_ref().map(|j| j.deadline);
+        pending
+            .chain(unconfirmed)
+            .chain(holds)
+            .chain(join)
+            .chain(self.renew)
+            .min()
     }
 
     /// Whether to start over with a new socket.
@@ -764,8 +989,33 @@ impl Agent {
                     }
                 }
                 Purpose::Invite(id) => self.end(id, End::Unreachable),
-                Purpose::Unregister | Purpose::Rest => {}
+                Purpose::Hold(id, _) => {
+                    self.bye(id).await;
+                    self.end(id, End::Unreachable);
+                }
+                Purpose::Unregister | Purpose::Join | Purpose::Rest => {}
             }
+        }
+        let holds: Vec<_> = self
+            .calls
+            .iter()
+            .filter_map(|(id, c)| {
+                c.hold_at
+                    .filter(|(at, _)| *at <= now)
+                    .map(|(_, on)| (*id, on))
+            })
+            .collect();
+        for (id, on) in holds {
+            self.hold(id, on, false).await;
+        }
+        if let Some(join) = self.join.take_if(|j| j.deadline <= now) {
+            if join.done {
+                // It is up to us to leave.
+                for id in join.calls {
+                    self.hang_up(id).await;
+                }
+            }
+            self.out.push(Event::Joined(join.done));
         }
         if self.renew.is_some_and(|r| r <= now) {
             if self.state == Some(State::Unreachable) && self.calls.is_empty() {
@@ -853,7 +1103,9 @@ impl Agent {
                 };
                 self.end(id, end);
             }
-            Purpose::Unregister | Purpose::Rest => {}
+            Purpose::Hold(id, on) => self.holds(id, on, &answer, code).await,
+            Purpose::Join if code >= 300 => self.join_within(DOUBT, false),
+            Purpose::Unregister | Purpose::Join | Purpose::Rest => {}
         }
     }
 
@@ -870,6 +1122,7 @@ impl Agent {
                 }
                 self.invite(id, true).await;
             }
+            Purpose::Hold(id, on) => self.hold(id, on, true).await,
             purpose => {
                 let mut request = pending.request;
                 let Some((number, method)) = request.sequence().map(|(n, m)| (n + 1, m.to_owned()))
@@ -878,6 +1131,9 @@ impl Agent {
                 };
                 if matches!(purpose, Purpose::Register | Purpose::Unregister) {
                     self.register_sequence = number;
+                }
+                if let Some(call) = self.find(&request).and_then(|id| self.calls.get_mut(&id)) {
+                    call.sequence = number;
                 }
                 request.set("CSeq", format!("{number} {method}"));
                 self.request(request, purpose, true).await;
@@ -1084,6 +1340,11 @@ impl Agent {
                 self.refuse(&request, 481, "Call Does Not Exist").await;
             }
             ("OPTIONS" | "INFO" | "NOTIFY", _) => {
+                if method == "NOTIFY"
+                    && request.get("Event").is_some_and(|e| e.starts_with("refer"))
+                {
+                    self.join_news(&request.body);
+                }
                 let mut ok = Message::answer(&request, 200, "OK");
                 ok.add("Allow", ALLOW);
                 if call.is_none() {
@@ -1127,6 +1388,10 @@ impl Agent {
             local: None,
             media: None,
             unconfirmed: None,
+            ours: false,
+            version: 1,
+            held: false,
+            hold_at: None,
         };
         self.calls.insert(id, call);
         self.reply(&invite, &ringing).await;
@@ -1141,10 +1406,14 @@ impl Agent {
     /// just a sign that it is still there.
     async fn changed(&mut self, id: u32, request: Message, method: &str) {
         let (here, contact) = (self.here, self.contact.clone());
+        let asked = self
+            .pending
+            .values()
+            .any(|p| matches!(p.purpose, Purpose::Hold(of, _) if of == id));
         let Some(call) = self.calls.get_mut(&id) else {
             return;
         };
-        if call.stage != Stage::Talking && method == "INVITE" {
+        if (call.stage != Stage::Talking || asked) && method == "INVITE" {
             return self.refuse(&request, 491, "Request Pending").await;
         }
         if let Some(contact) = request.get("Contact") {
@@ -1154,12 +1423,18 @@ impl Agent {
         answer.add("Contact", contact);
         if let Some(local) = &call.local {
             if request.body.is_empty() && method == "INVITE" {
-                answer.with_body("application/sdp", sdp::offer(here, local));
+                call.version += 1;
+                let offer = sdp::offer(here, local, call.version, call.held);
+                answer.with_body("application/sdp", offer);
             } else if !request.body.is_empty() {
-                let Some(media) = sdp::read(&request.body, &local.codecs) else {
+                let Some(mut media) = sdp::read(&request.body, &local.codecs) else {
                     return self.refuse(&request, 488, "Not Acceptable Here").await;
                 };
-                answer.with_body("application/sdp", sdp::answer(here, local, &media));
+                call.version += 1;
+                // On hold, it stays silent here.
+                media.receive &= !call.held;
+                let body = sdp::answer(here, local, &media, call.version);
+                answer.with_body("application/sdp", body);
                 if call.media.as_ref() != Some(&media) {
                     call.media = Some(media.clone());
                     self.out.push(Event::Media { id, media });

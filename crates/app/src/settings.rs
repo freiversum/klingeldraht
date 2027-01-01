@@ -278,6 +278,24 @@ pub fn set_gnome_names(on: bool) -> Result<(), String> {
     set_phone("gnome-names", on)
 }
 
+/// Whether to look up strangers at PhoneBlock.
+pub fn warn_of_spam() -> bool {
+    phone("warn-of-spam")
+}
+
+pub fn set_warn_of_spam(on: bool) -> Result<(), String> {
+    set_phone("warn-of-spam", on)
+}
+
+/// Whether to tell PhoneBlock about hits.
+pub fn report_spam() -> bool {
+    phone("report-spam")
+}
+
+pub fn set_report_spam(on: bool) -> Result<(), String> {
+    set_phone("report-spam", on)
+}
+
 /// Whether to write down data usage and outages.
 pub fn record() -> bool {
     let settings = glib::KeyFile::new();

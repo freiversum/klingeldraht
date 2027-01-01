@@ -45,6 +45,7 @@ use crate::preferences::Preferences;
 use crate::quiet::Quiet;
 use crate::shell::{self, Shell};
 use crate::shortcuts;
+use crate::spam::{self, Spam};
 use crate::text::{self, fill, t};
 use crate::usage;
 use crate::vpn::{self, Vpn};
@@ -291,6 +292,7 @@ pub struct App {
     news: RefCell<news::News>,
     music: Rc<Music>,
     pub quiet: Rc<Quiet>,
+    pub spam: Spam,
     dial_turn: Cell<u32>,
     sending: RefCell<Option<Sending>>,
     /// While they are open.
@@ -356,6 +358,7 @@ impl App {
             )),
             music: Rc::default(),
             quiet: Rc::default(),
+            spam: Spam::open(),
             dial_turn: Cell::default(),
             sending: RefCell::default(),
             preferences: RefCell::default(),
@@ -387,6 +390,7 @@ impl App {
             press_row(&self.application);
         }
         self.quiet.recover();
+        spam::load(self);
         self.follow_suspend();
         self.follow_updates();
         vpn::follow(self);
@@ -1860,13 +1864,8 @@ impl App {
                         .borrow_mut()
                         .insert(call.connection, call.clone());
                     drop(state);
-                    // Then the notification has buttons to answer it.
-                    if phone::matches(self, &call) {
-                        return;
-                    }
-                    if settings::notify().calls {
-                        notify::ringing(&self.application, &call, known, self.quiet.is_ours());
-                    }
+                    spam::check(self, call.number.as_deref(), call.name.as_deref());
+                    self.announce(&call);
                 }
                 Notice::Ended(call) => {
                     self.ringing.borrow_mut().remove(&call.connection);
@@ -1876,7 +1875,9 @@ impl App {
                 Notice::Missed(call) => {
                     self.missed.borrow_mut().reported(call.number.as_deref());
                     if settings::notify().missed {
-                        notify::missed(&self.application, &call, known);
+                        drop(state);
+                        let hit = spam::warning(self, call.number.as_deref(), call.name.as_deref());
+                        notify::missed(&self.application, &call, known, hit.as_ref());
                     }
                 }
                 Notice::Loaded(mut data) => {
@@ -1908,6 +1909,47 @@ impl App {
             self.report_missed();
         }
         self.refresh(lists);
+    }
+
+    /// The phone books were read, so a missing name means something.
+    pub fn knows_names(&self) -> bool {
+        let state = self.state.borrow();
+        state.data.is_some() && !state.old.data
+    }
+
+    fn announce(self: &Rc<Self>, call: &Ringing) {
+        // Then the notification has buttons to answer it.
+        if phone::matches(self, call) || !settings::notify().calls {
+            return;
+        }
+        let hit = spam::warning(self, call.number.as_deref(), call.name.as_deref());
+        notify::ringing(
+            &self.application,
+            call,
+            self.knows_names(),
+            self.quiet.is_ours(),
+            hit.as_ref(),
+        );
+    }
+
+    /// Somebody who rings turned out as a likely spam caller. Says it again,
+    /// in the same notification.
+    pub fn warn(self: &Rc<Self>, same: &dyn Fn(&str) -> bool) {
+        phone::warn(self, same);
+        for call in self.ringing() {
+            if call.name.is_none() && call.number.as_deref().is_some_and(same) {
+                self.announce(&call);
+            }
+        }
+    }
+
+    /// The account at PhoneBlock or the noted callers are different now.
+    pub fn refresh_spam(&self) {
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.update_spam(self);
+        }
+        self.refresh_stored();
+        self.refresh(true);
     }
 
     /// Takes the list of the router over into the archive, if wanted.
@@ -2322,6 +2364,7 @@ impl App {
                 app.export_record(&t("Connection Log"), usage::log_table);
             }),
             entry("delete-record", None, |app, _| app.delete_record()),
+            entry("delete-spam", None, |app, _| app.delete_spam()),
             entry("show-internet", None, |app, _| {
                 app.show();
                 app.open(shell::INTERNET);
@@ -2491,6 +2534,11 @@ impl App {
                 app.show();
                 if let Some((number, name)) = target.and_then(glib::Variant::get) {
                     app.block(number, name);
+                }
+            }),
+            entry("report-spam", Some("s"), |app, target| {
+                if let Some(number) = target.and_then(glib::Variant::get::<String>) {
+                    spam::report(app, number);
                 }
             }),
             entry("unblock", Some("u"), |app, target| {
@@ -2987,6 +3035,14 @@ impl App {
                 "Reports calls from your FRITZ!Box. Unofficial, not connected to the maker of the router.",
             ))
             .build();
+        if klingeldraht_core::spam::is_available() {
+            about.add_legal_section(
+                "PhoneBlock",
+                Some(&t("Reports about spam callers come from PhoneBlock, phoneblock.net, under CC BY-NC-SA.")),
+                gtk::License::Custom,
+                None,
+            );
+        }
         let window = self.window.borrow().as_ref().map(|w| w.window.clone());
         about.present(window.as_ref());
     }
@@ -3016,6 +3072,12 @@ fn shot(application: &adw::Application) {
             ) else {
                 return;
             };
+            // A dialog can have a window of its own.
+            let over = gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Window>().ok())
+                .find(|w| w.is_visible() && w.transient_for().as_ref() == Some(&window));
+            let window = over.unwrap_or(window);
             glib::spawn_future_local(async move {
                 // Between a change and the next frame, there is nothing to draw.
                 for _ in 0..50 {

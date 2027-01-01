@@ -25,6 +25,8 @@ pub struct Stored {
     pub size: u64,
     pub record: bool,
     pub since: Option<chrono::NaiveDate>,
+    /// Likely spam callers that are noted.
+    pub spam: usize,
 }
 
 const DELETE: adw::ResponseAppearance = adw::ResponseAppearance::Destructive;
@@ -402,7 +404,23 @@ impl App {
         );
     }
 
-    /// Archive, sent faxes and records.
+    pub(super) fn delete_spam(self: &Rc<Self>) {
+        let app = self.clone();
+        self.ask(
+            &t("Forget Spam Callers?"),
+            &t("The list of calls no longer marks them. When they call again, Klingeldraht looks them up again."),
+            Some((&t("Delete"), DELETE)),
+            move || {
+                match app.spam.wipe() {
+                    Ok(()) => app.toast(&t("Spam callers deleted")),
+                    Err(e) => app.not_deleted(&e),
+                }
+                app.refresh_spam();
+            },
+        );
+    }
+
+    /// Archive, sent faxes, records and spam callers.
     pub(super) fn wipe(&self) -> io::Result<()> {
         if let Some(archive) = &mut *self.calls.borrow_mut() {
             archive.delete()?;
@@ -411,7 +429,7 @@ impl App {
         if let Some(record) = &mut *self.record.borrow_mut() {
             record.delete()?;
         }
-        Ok(())
+        self.spam.wipe()
     }
 
     /// Before another router may come. The list of what was deleted is of no
@@ -425,7 +443,7 @@ impl App {
         let app = self.clone();
         self.ask(
             &t("Delete All Data?"),
-            &t("The archive of calls, sent faxes with their documents, data usage and the connection log are gone for good. The router is not changed."),
+            &t("The archive of calls, sent faxes with their documents, data usage, the connection log and noted spam callers are gone for good. The router is not changed."),
             Some((&t("Delete"), DELETE)),
             move || {
                 match app.wipe() {
@@ -456,6 +474,7 @@ impl App {
             size: faxes.size(),
             record: record.as_ref().is_some_and(|r| !r.is_empty()),
             since: record.as_ref().and_then(Record::first_day),
+            spam: self.spam.len(),
         }
     }
 

@@ -15,7 +15,7 @@ machine, send a fax and keep an eye on your home network.
   calls you missed while the computer was off. If you want, calls stay here after the
   router has deleted them. Delete one, all with a number, or all.
 - **Phone on the computer:** take and make calls with a headset or the speakers, as an
-  IP phone of your router.
+  IP phone of your router. Hold a call, switch between two, or transfer one.
 - **Answering machine:** listen to, mark and delete messages, also all heard ones at once.
 - **Phone book:** search and edit contacts in all phone books of the router, import and
   export vCard files, block numbers. Names can also come from GNOME Contacts.

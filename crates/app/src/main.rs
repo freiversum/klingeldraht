@@ -34,6 +34,7 @@ mod setup;
 mod shell;
 mod shortcuts;
 mod sound;
+mod spam;
 mod talks;
 mod text;
 mod usage;

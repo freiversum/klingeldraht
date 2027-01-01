@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use fake_box::FakeBox;
-use fake_box::sip::{BUSY, Phone};
+use fake_box::sip::{BUSY, Joining, Phone};
 use klingeldraht_sip::{Account, Codec, Command, End, Event, Local, Media, State, next_id, run};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
@@ -11,6 +11,7 @@ struct Desk {
     fake: FakeBox,
     commands: mpsc::Sender<Command>,
     events: mpsc::Receiver<Event>,
+    fake_refuses: bool,
 }
 
 fn local() -> Local {
@@ -50,6 +51,7 @@ impl Desk {
             fake,
             commands,
             events,
+            fake_refuses: false,
         }
     }
 
@@ -107,6 +109,35 @@ impl Desk {
     }
 }
 
+impl Desk {
+    async fn answer(&mut self, id: u32) {
+        self.send(Command::Answer { id, local: local() }).await;
+        self.media(id).await;
+        assert_eq!(self.next().await, Event::Answered(id));
+    }
+
+    async fn hold(&mut self, id: u32, on: bool) {
+        self.send(Command::Hold { id, on }).await;
+        if !self.fake_refuses {
+            assert_eq!(self.media(id).await.receive, !on);
+        }
+        assert_eq!(self.next().await, Event::Held { id, on });
+    }
+
+    /// One on hold, and a second one.
+    async fn two(&mut self) -> (u32, u32) {
+        let first = self.rings("03023125014").await;
+        self.answer(first).await;
+        self.hold(first, true).await;
+        let second = self.dial("04066969118").await;
+        assert_eq!(self.next().await, Event::Ringing(second));
+        self.fake.answer();
+        self.media(second).await;
+        assert_eq!(self.next().await, Event::Answered(second));
+        (first, second)
+    }
+}
+
 #[tokio::test]
 async fn logs_in_and_off() {
     let desk = Desk::ready().await;
@@ -116,6 +147,7 @@ async fn logs_in_and_off() {
         fake,
         commands,
         mut events,
+        ..
     } = desk;
     drop(commands);
     assert_eq!(
@@ -277,4 +309,118 @@ async fn starts_over() {
         next = desk.next().await;
     }
     desk.rings("03023125014").await;
+}
+
+#[tokio::test]
+async fn switches_between_two() {
+    let mut desk = Desk::ready().await;
+    let (first, second) = desk.two().await;
+    assert_eq!(desk.fake.held(), 1);
+    desk.hold(second, true).await;
+    assert_eq!(desk.fake.held(), 2);
+    desk.hold(first, false).await;
+    assert_eq!(desk.fake.held(), 1);
+    // Each change has to look like one.
+    assert_eq!(desk.fake.hold_versions(), ["2", "2", "3"]);
+    // Nothing to do, but it is answered.
+    desk.send(Command::Hold {
+        id: first,
+        on: false,
+    })
+    .await;
+    let (id, on) = (first, false);
+    assert_eq!(desk.next().await, Event::Held { id, on });
+    // The last one hangs up, the other one stays.
+    desk.fake.end_last();
+    let (id, end) = (second, End::Normal);
+    assert_eq!(desk.next().await, Event::Ended { id, end });
+    desk.quiet().await;
+    desk.send(Command::HangUp(first)).await;
+    let id = first;
+    assert_eq!(desk.next().await, Event::Ended { id, end });
+}
+
+#[tokio::test]
+async fn both_sides_hold() {
+    let mut desk = Desk::ready().await;
+    let id = desk.rings("03023125014").await;
+    desk.answer(id).await;
+    desk.hold(id, true).await;
+    desk.fake.hold(true);
+    let media = desk.media(id).await;
+    assert!(!media.send && !media.receive, "{media:?}");
+    desk.fake.hold(false);
+    assert!(desk.media(id).await.send);
+    desk.hold(id, false).await;
+}
+
+#[tokio::test]
+async fn two_wishes_at_once() {
+    let mut desk = Desk::ready().await;
+    let id = desk.rings("03023125014").await;
+    desk.answer(id).await;
+    // Until the router has confirmed the call.
+    desk.quiet().await;
+    for on in [true, false] {
+        desk.send(Command::Hold { id, on }).await;
+    }
+    for on in [true, false] {
+        desk.media(id).await;
+        assert_eq!(desk.next().await, Event::Held { id, on });
+    }
+    assert_eq!(desk.fake.held(), 0);
+}
+
+#[tokio::test]
+async fn holds_without_the_router() {
+    let mut desk = Desk::ready().await;
+    desk.fake.refuse_hold(true);
+    desk.fake_refuses = true;
+    let id = desk.rings("03023125014").await;
+    desk.answer(id).await;
+    desk.hold(id, true).await;
+    desk.hold(id, false).await;
+    desk.fake.end_talk();
+    let end = End::Normal;
+    assert_eq!(desk.next().await, Event::Ended { id, end });
+}
+
+#[tokio::test]
+async fn joins_two() {
+    for joining in [Joining::Works, Joining::Odd, Joining::Lazy] {
+        let mut desk = Desk::ready().await;
+        desk.fake.set_joining(joining);
+        let (held, other) = desk.two().await;
+        desk.send(Command::Join { held, other }).await;
+        let mut ended = Vec::new();
+        for _ in 0..2 {
+            match desk.next().await {
+                Event::Ended { id, .. } => ended.push(id),
+                other => panic!("{joining:?}: {other:?}"),
+            }
+        }
+        ended.sort_unstable();
+        assert_eq!(ended, [held, other]);
+        assert_eq!(desk.next().await, Event::Joined(true), "{joining:?}");
+        assert_eq!(desk.fake.joined(), 1);
+        desk.quiet().await;
+    }
+}
+
+#[tokio::test]
+async fn both_stay_if_it_fails() {
+    let mut desk = Desk::ready().await;
+    desk.fake.set_joining(Joining::Refused);
+    let (held, other) = desk.two().await;
+    desk.send(Command::Join { held, other }).await;
+    assert_eq!(desk.next().await, Event::Joined(false));
+    // Both are still there.
+    desk.hold(other, true).await;
+    desk.hold(held, false).await;
+    desk.send(Command::HangUp(other)).await;
+    let (id, end) = (other, End::Normal);
+    assert_eq!(desk.next().await, Event::Ended { id, end });
+    // Without a second one, there is nothing to join.
+    desk.send(Command::Join { held, other }).await;
+    assert_eq!(desk.next().await, Event::Joined(false));
 }

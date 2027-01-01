@@ -37,21 +37,26 @@ So far only tested against the pretend router:
   code, incoming and outgoing calls, does *Ignore* leave the other phones ringing, keys
   in a menu, call after standby
 - [ ] Phone on the computer: sound with headset, speakers (echo) and Bluetooth
+- [ ] Two calls on the computer: does the other side hear music while on hold, does the sound
+  come back, does the router connect both (`REFER` with `Replaces`), and what does it answer
+- [ ] Do Not Disturb during a call, and a second call meanwhile
 
 ## Ideas
 
 - [ ] Find contacts in the GNOME overview (search provider)
-- [ ] Do not disturb while somebody is on the phone
+- [x] Do not disturb while somebody is on the phone
 
 ## Later
 
-- [ ] Phone on the computer: hold, switch between two calls, pass a call on
+- [x] Phone on the computer: hold, switch between two calls, pass a call on
 - [ ] Confirmation on the router (two-factor), needs SOAP headers in `tr064`
 - [ ] Send faxes over SIP where CAPI does not work
 - [ ] Version 0.1, once the open checks for telephony are done
 - [ ] Packages: AUR, Flatpak (autostart through the background portal)
 - [ ] GitHub presentation: social preview image
-- [ ] Warn of spam calls (PhoneBlock), smart home devices: postponed
+- [ ] Warn of spam calls (PhoneBlock): built and tested with a pretend service. Register the
+  app there, then set `REGISTERED` in `crates/core/src/spam.rs` and mention it in the README
+- [ ] Smart home devices: postponed
 
 ## Known limits
 

@@ -56,7 +56,8 @@ JOIN=1 build-aux/ui-test/run.sh    # report of a new device
 DELETE=1 build-aux/ui-test/run.sh  # delete calls and messages, DELETE=2 faxes and local data
 START=1 build-aux/ui-test/run.sh   # what is there before the router answers
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
-PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
+PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, PHONE=2 two calls, with LOOK=1 dark
+SPAM=1 build-aux/ui-test/run.sh    # spam callers, SPAM=2 those on this computer, with DARK=1 dark
 NEWS=1 build-aux/ui-test/run.sh    # what is new on the overview, with DARK=1 dark
 NEWS=2 build-aux/ui-test/run.sh    # dismissing it, and the switches on the overview
 WIDE=1 build-aux/ui-test/run.sh   # large window: people and devices, with DARK=1 dark
@@ -188,7 +189,37 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
 - Codecs are G.722 (needs `gst-libav`) and G.711. Echo cancellation is `webrtcdsp` from
   `gst-plugins-bad`; without it, the setup recommends a headset
 - Sound runs on a thread of its own, because opening a device can take a while
+- There are two calls at most. Answering or dialing puts the one before on hold, a third
+  one ends the current one
+- Hold is a new INVITE with `sendonly`. The app switches the sound at once and does not wait
+  for the answer. If the router refuses, the call is only silent, which looks the same here
+- *Connect* sends `REFER` with `Replaces` in the call that waits. What counts is that both
+  calls end: a router was seen that answers 501 and does it nevertheless. If they do not
+  end, both stay as they were. Transferring without asking first is left out on purpose
+- The documented interfaces do not tell the internal numbers of cordless phones. The dialog
+  lists those in the phone book
 - `KLINGELDRAHT_SILENT=1` keeps calls silent, with invented devices, for tests
+
+## While somebody is on the phone
+
+- Do Not Disturb is `show-banners` of GNOME, a setting of the user. It is only changed if it
+  was not on already, and only put back if nobody changed it meanwhile. A mark in the
+  settings of the app puts it back after a crash (`quiet.rs`).
+- GNOME shows urgent notifications nevertheless. A further call is urgent then.
+
+## Spam callers
+
+- Off at first, and not shown in release builds before PhoneBlock knows the app
+  (`REGISTERED` in `spam.rs`). Debug builds use `KLINGELDRAHT_PHONEBLOCK` for a pretend one.
+- Only numbers that have no name are looked up, and only when they call. What is sent is the
+  first four digits of the SHA-1 of the number, the app compares the rest by itself. PhoneBlock
+  still sees the account, the address and that somebody unknown is calling.
+- The notification comes at once and is completed when the answer is there. From four
+  reports on, it says "likely", with the number of reports. The phone rings as always.
+- Reporting hits has a switch of its own, because that sends the number. Reporting one by
+  hand asks first.
+- The access comes from a code that is confirmed in the browser, and is kept in the keyring.
+  Hits are in `spam.json` in `~/.local/share/klingeldraht` for a year.
 
 ## Calls and contacts on this computer
 

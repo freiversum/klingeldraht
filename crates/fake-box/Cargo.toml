@@ -18,3 +18,4 @@ tokio = { workspace = true, features = ["signal", "io-std"] }
 roxmltree.workspace = true
 chrono.workspace = true
 getrandom.workspace = true
+serde_json.workspace = true

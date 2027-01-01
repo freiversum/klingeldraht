@@ -829,6 +829,21 @@ impl Form {
     /// `run` gets the form back, to call [`done`](Self::done) with it.
     pub fn open(self: Rc<Self>, app: &Rc<App>, run: impl Fn(&Rc<App>, Rc<Self>) + 'static) {
         app.present(&self.dialog);
+        self.connect(app, run);
+    }
+
+    /// For one that belongs to another window than the main one.
+    pub fn open_in(
+        self: Rc<Self>,
+        parent: &gtk::Widget,
+        app: &Rc<App>,
+        run: impl Fn(&Rc<App>, Rc<Self>) + 'static,
+    ) {
+        self.dialog.present(Some(parent));
+        self.connect(app, run);
+    }
+
+    fn connect(self: Rc<Self>, app: &Rc<App>, run: impl Fn(&Rc<App>, Rc<Self>) + 'static) {
         let (app, form) = (app.clone(), Rc::downgrade(&self));
         let button = self.save.clone();
         // The button keeps the form alive for as long as the dialog is there.

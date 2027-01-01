@@ -8,8 +8,10 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use crate::app::App;
+use crate::dial;
 use crate::phone::{self, Call, Stage};
 use crate::sound::{Choice, Pair, pairs};
+use crate::spam;
 use crate::talks::clock;
 use crate::text::{fill, t};
 
@@ -31,6 +33,12 @@ pub fn style() {
     }
 }
 
+/// What there is besides the call that the window is about.
+pub struct Side {
+    pub waiting: Option<Call>,
+    pub joining: bool,
+}
+
 pub struct Window {
     window: adw::Window,
     toasts: adw::ToastOverlay,
@@ -38,12 +46,24 @@ pub struct Window {
     name: gtk::Label,
     detail: gtk::Label,
     line: gtk::Label,
+    warning: gtk::Label,
     middle: gtk::Stack,
     ringing: gtk::Box,
     talking: gtk::Box,
     mute: gtk::ToggleButton,
     keypad: gtk::ToggleButton,
+    hold: gtk::Button,
+    hold_label: gtk::Label,
+    /// Instead of holding, with two calls.
+    join: gtk::Button,
+    hold_or_join: gtk::Stack,
     hang_up: gtk::Button,
+    /// The one that waits.
+    waiting: adw::PreferencesGroup,
+    waiting_row: adw::ActionRow,
+    switch: gtk::Button,
+    transfer: adw::ActionRow,
+    other: Rc<RefCell<Option<Call>>>,
     call: Rc<RefCell<Option<Call>>>,
     timer: RefCell<Option<glib::SourceId>>,
     /// Closed because the call is over, not by the user.
@@ -76,7 +96,7 @@ fn round(button: &gtk::Button, icon: &str, name: &str) -> gtk::Box {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
-        .width_request(84)
+        .width_request(76)
         .build();
     content.append(button);
     content.append(
@@ -91,7 +111,7 @@ fn round(button: &gtk::Button, icon: &str, name: &str) -> gtk::Box {
 fn line_of(buttons: &[gtk::Box]) -> gtk::Box {
     let line = gtk::Box::builder()
         .halign(gtk::Align::Center)
-        .spacing(12)
+        .spacing(6)
         .build();
     for button in buttons {
         line.append(button);
@@ -106,6 +126,9 @@ fn status(call: &Call) -> String {
         Stage::Dialing => return t("Dialing…"),
         Stage::Waiting => return t("Ringing…"),
         Stage::Over(reason) => return reason.clone(),
+        Stage::Talking(since) if call.held => {
+            return format!("{} · {}", t("On Hold"), clock(*since));
+        }
         Stage::Talking(since) => clock(*since),
     };
     if call.typed.is_empty() {
@@ -117,15 +140,24 @@ fn status(call: &Call) -> String {
     format!("{time} · {}", fill(&t("Dialed: {}"), &shown))
 }
 
+/// For how long the call of the one who waits lasts.
+fn waits(call: &Call) -> String {
+    match call.stage {
+        Stage::Talking(since) => clock(since),
+        _ => String::new(),
+    }
+}
+
 impl Window {
     pub fn new(app: &Rc<App>) -> Rc<Self> {
         let call: Rc<RefCell<Option<Call>>> = Rc::default();
         let avatar = adw::Avatar::new(88, None, false);
         let (name, detail, line) = (label("title-2"), label("dimmed"), label("dimmed"));
+        let warning = label("warning");
         let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
         avatar.set_margin_bottom(6);
         head.append(&avatar);
-        for label in [&name, &detail, &line] {
+        for label in [&name, &detail, &warning, &line] {
             head.append(label);
         }
 
@@ -135,7 +167,46 @@ impl Window {
             .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
         middle.add_named(&gtk::Box::default(), Some("none"));
-        middle.add_named(&sound(app), Some("sound"));
+        let switch = gtk::Button::builder().valign(gtk::Align::Center).build();
+        switch.connect_clicked({
+            let app = app.clone();
+            move |_| phone::switch(&app)
+        });
+        let waiting_row = adw::ActionRow::builder().use_markup(false).build();
+        waiting_row.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
+        waiting_row.add_suffix(&switch);
+        let waiting = adw::PreferencesGroup::builder().title(t("On Hold")).build();
+        waiting.add(&waiting_row);
+        let transfer = adw::ActionRow::builder()
+            .title(t("Transfer…"))
+            .activatable(true)
+            .build();
+        transfer.add_prefix(&gtk::Image::from_icon_name("call-outgoing-symbolic"));
+        transfer.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        transfer.connect_activated({
+            let app = app.clone();
+            move |_| dial::transfer(&app)
+        });
+        let whom = adw::PreferencesGroup::new();
+        whom.add(&transfer);
+        // Not there with two calls.
+        transfer
+            .bind_property("visible", &whom, "visible")
+            .sync_create()
+            .build();
+        // The stack would cut off the shadows of the cards.
+        let lists = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(3)
+            .margin_bottom(6)
+            .margin_start(3)
+            .margin_end(3)
+            .build();
+        lists.append(&waiting);
+        lists.append(&sound(app));
+        lists.append(&whom);
+        middle.add_named(&lists, Some("sound"));
         middle.add_named(&keys(app), Some("keys"));
 
         let with = |button: &gtk::Button, run: fn(&Rc<App>, u32)| {
@@ -173,6 +244,19 @@ impl Window {
             .css_classes(["destructive-action"])
             .build();
         with(&hang_up, |app, _| phone::hang_up(app));
+        let (hold, join) = (gtk::Button::new(), gtk::Button::new());
+        with(&hold, |app, _| phone::toggle_hold(app));
+        with(&join, |app, _| phone::join(app));
+        let hold_box = round(&hold, "media-playback-pause-symbolic", &t("Hold"));
+        let hold_label = hold_box
+            .last_child()
+            .and_downcast::<gtk::Label>()
+            .expect("the name");
+        let hold_or_join = gtk::Stack::new();
+        hold_or_join.add_child(&hold_box);
+        hold_or_join.add_child(&round(&join, "call-outgoing-symbolic", &t("Connect")));
+        let third = gtk::Box::default();
+        third.append(&hold_or_join);
         let talking = line_of(&[
             round(
                 mute.upcast_ref(),
@@ -180,6 +264,7 @@ impl Window {
                 &t("Mute"),
             ),
             round(keypad.upcast_ref(), "input-dialpad-symbolic", &t("Keypad")),
+            third,
             round(&hang_up, "call-stop-symbolic", &t("Hang Up")),
         ]);
 
@@ -188,8 +273,8 @@ impl Window {
             .spacing(24)
             .margin_top(12)
             .margin_bottom(24)
-            .margin_start(18)
-            .margin_end(18)
+            .margin_start(15)
+            .margin_end(15)
             .build();
         content.append(&head);
         content.append(&middle);
@@ -203,8 +288,8 @@ impl Window {
         let window = adw::Window::builder()
             .application(app.application())
             .title(t("Phone Call"))
-            .default_width(340)
-            .default_height(580)
+            .default_width(360)
+            .default_height(620)
             .resizable(false)
             .content(&toasts)
             .build();
@@ -251,12 +336,22 @@ impl Window {
             name,
             detail,
             line,
+            warning,
             middle,
             ringing,
             talking,
             mute,
             keypad,
+            hold,
+            hold_label,
+            join,
+            hold_or_join,
             hang_up,
+            waiting,
+            waiting_row,
+            switch,
+            transfer,
+            other: Rc::default(),
             call,
             timer: RefCell::default(),
             done,
@@ -277,7 +372,48 @@ impl Window {
         self.toasts.add_toast(adw::Toast::new(text));
     }
 
-    pub fn update(&self, call: &Call) {
+    pub fn widget(&self) -> gtk::Widget {
+        self.window.clone().upcast()
+    }
+
+    /// Who waits, and what can be done with both.
+    fn update_side(&self, call: &Call, side: Side) {
+        let Side { waiting, joining } = side;
+        let talks = matches!(call.stage, Stage::Talking(_));
+        let over = matches!(call.stage, Stage::Over(_));
+        self.waiting.set_visible(waiting.is_some());
+        self.transfer.set_visible(waiting.is_none());
+        self.transfer.set_sensitive(talks);
+        if let Some(waiting) = &waiting {
+            self.waiting_row.set_title(&waiting.who());
+            self.waiting_row.set_subtitle(&waits(waiting));
+        }
+        self.switch
+            .set_label(&if over { t("Resume") } else { t("Switch") });
+        self.switch.set_sensitive((talks || over) && !joining);
+        let (icon, name) = if call.held {
+            ("media-playback-start-symbolic", t("Resume"))
+        } else {
+            ("media-playback-pause-symbolic", t("Hold"))
+        };
+        self.hold.set_icon_name(icon);
+        self.hold.set_tooltip_text(Some(&name));
+        self.hold_label.set_label(&name);
+        self.hold.set_sensitive(talks);
+        self.join.set_sensitive(talks && !joining);
+        let shown = if waiting.is_some() {
+            self.join.parent()
+        } else {
+            self.hold.parent()
+        };
+        if let Some(shown) = shown {
+            self.hold_or_join.set_visible_child(&shown);
+        }
+        self.other.replace(waiting);
+    }
+
+    pub fn update(&self, call: &Call, side: Side) {
+        self.update_side(call, side);
         let new = self
             .call
             .borrow()
@@ -293,11 +429,20 @@ impl Window {
         let twice = call.stage == Stage::Ringing && call.name.is_none();
         self.detail.set_visible(!detail.is_empty() && !twice);
         self.detail.set_label(&detail);
-        self.detail.set_css_classes(if talks {
+        self.detail.set_css_classes(if talks && !call.held {
             &["success", "numeric", "heading"]
         } else {
-            &["dimmed"]
+            &["dimmed", "numeric"]
         });
+        let hit = call
+            .hit
+            .as_ref()
+            .filter(|_| !matches!(call.stage, Stage::Over(_)));
+        self.warning.set_visible(hit.is_some());
+        if let Some(hit) = hit {
+            let text = format!("{}\n{}", spam::title(hit), spam::reports(hit));
+            self.warning.set_label(&text);
+        }
         let called = call.stage == Stage::Ringing && !call.called.is_empty();
         self.line.set_visible(called);
         self.line.set_label(&fill(&t("Calls {}"), &call.called));
@@ -313,27 +458,33 @@ impl Window {
         self.talking.set_opacity(if over { 0.0 } else { 1.0 });
         self.talking.set_sensitive(!over);
         self.hang_up.set_sensitive(!over);
-        self.mute.set_sensitive(talks);
+        self.mute.set_sensitive(talks && !call.held);
         self.mute.set_active(call.muted);
-        self.keypad.set_sensitive(talks && call.has_keys);
-        self.middle.set_visible_child_name(if rings || over {
-            "none"
-        } else if self.keypad.is_active() {
-            "keys"
-        } else {
-            "sound"
-        });
+        self.keypad
+            .set_sensitive(talks && call.has_keys && !call.held);
+        self.middle
+            .set_visible_child_name(if rings || over && self.other.borrow().is_none() {
+                "none"
+            } else if self.keypad.is_active() {
+                "keys"
+            } else {
+                "sound"
+            });
 
         if let Some(timer) = self.timer.take() {
             timer.remove();
         }
-        if talks {
+        if talks || self.other.borrow().is_some() {
             let (detail, call) = (self.detail.downgrade(), self.call.clone());
+            let (row, other) = (self.waiting_row.downgrade(), self.other.clone());
             self.timer.replace(Some(glib::timeout_add_local(
                 Duration::from_millis(500),
                 move || {
                     if let (Some(detail), Some(call)) = (detail.upgrade(), &*call.borrow()) {
                         detail.set_label(&status(call));
+                    }
+                    if let (Some(row), Some(other)) = (row.upgrade(), &*other.borrow()) {
+                        row.set_subtitle(&waits(other));
                     }
                     glib::ControlFlow::Continue
                 },

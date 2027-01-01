@@ -12,6 +12,7 @@ use crate::phone_setup;
 use crate::quiet;
 use crate::rows;
 use crate::settings::{self, Fax, Notify};
+use crate::spam;
 use crate::text::{self, fill, nt, t};
 
 pub struct Preferences {
@@ -20,6 +21,7 @@ pub struct Preferences {
     printer_button: gtk::Button,
     test: adw::ActionRow,
     phone: phone_setup::Group,
+    spam: spam::Group,
     data: DataPage,
     /// Waits for its answer.
     dialling: Rc<PhoneRow>,
@@ -84,14 +86,19 @@ impl Preferences {
         let phone = PhoneRow::new(app, &t("When you call someone from the app"));
         phone.save_changes(app);
         calls.add(&phone.row);
-        calls.add(&music_row(app));
-        if let Some(row) = quiet_row(app) {
-            calls.add(&row);
-        }
         if let Some(row) = links_row(app) {
             calls.add(&row);
         }
 
+        let talks = adw::PreferencesGroup::builder()
+            .title(t("While Somebody Is on the Phone"))
+            .build();
+        talks.add(&music_row(app));
+        if let Some(row) = quiet_row(app) {
+            talks.add(&row);
+        }
+
+        let spam = spam::Group::new(app);
         let lists = lists(app);
 
         let data = DataPage::new();
@@ -115,7 +122,7 @@ impl Preferences {
             page(
                 t("Phone"),
                 "phone-old-symbolic",
-                &[&computer.group, &calls, &lists],
+                &[&computer.group, &calls, &talks, &spam.group, &lists],
             ),
             page(t("Fax"), "printer-symbolic", &[&fax(app), &tools]),
             page(t("Data"), "user-trash-symbolic", &[&data.stored, &data.all]),
@@ -134,6 +141,7 @@ impl Preferences {
             printer_button,
             test,
             phone: computer,
+            spam,
             data,
             dialling: phone,
         };
@@ -143,6 +151,10 @@ impl Preferences {
 
     pub fn update_stored(&self, stored: &Stored) {
         self.data.update(stored);
+    }
+
+    pub fn update_spam(&self, app: &App) {
+        self.spam.update(app);
     }
 
     pub fn update_phone(&self, app: &Rc<App>) {
@@ -173,6 +185,7 @@ struct DataPage {
     calls: (adw::ActionRow, gtk::Button),
     faxes: (adw::ActionRow, gtk::Button),
     record: (adw::ActionRow, gtk::Button),
+    spam: (adw::ActionRow, gtk::Button),
     everything: adw::ButtonRow,
 }
 
@@ -197,13 +210,14 @@ impl DataPage {
         let calls = row(t("Archive of Calls"), "app.delete-archive");
         let faxes = row(t("Sent Faxes"), "app.delete-sent");
         let record = row(t("Data Usage and Outages"), "app.delete-record");
+        let spam = row(t("Spam Callers"), "app.delete-spam");
         let stored = adw::PreferencesGroup::builder()
             .title(t("On This Computer"))
             .description(t(
                 "Only you can read these files, but they are not encrypted",
             ))
             .build();
-        for (row, _) in [&calls, &faxes, &record] {
+        for (row, _) in [&calls, &faxes, &record, &spam] {
             stored.add(row);
         }
         let everything = adw::ButtonRow::builder()
@@ -221,6 +235,7 @@ impl DataPage {
             calls,
             faxes,
             record,
+            spam,
             everything,
         }
     }
@@ -249,8 +264,16 @@ impl DataPage {
                 None => t("Connection Log"),
             }),
         );
-        self.everything
-            .set_sensitive(stored.calls > 0 || stored.faxes > 0 || stored.record);
+        // Most people never have any.
+        self.spam.0.set_visible(stored.spam > 0);
+        let spam = nt("{} number", "{} numbers", stored.spam);
+        show(
+            &self.spam,
+            (stored.spam > 0).then(|| count(spam, stored.spam)),
+        );
+        self.everything.set_sensitive(
+            stored.calls > 0 || stored.faxes > 0 || stored.record || stored.spam > 0,
+        );
     }
 }
 
@@ -409,7 +432,7 @@ fn links_row(app: &Rc<App>) -> Option<adw::ActionRow> {
 fn music_row(app: &Rc<App>) -> adw::SwitchRow {
     let row = adw::SwitchRow::builder()
         .title(t("Pause Music"))
-        .subtitle(t("While somebody is on the phone"))
+        .subtitle(t("It plays on afterwards"))
         .active(settings::pause_music())
         .build();
     row.connect_active_notify({
@@ -465,7 +488,7 @@ fn quiet_row(app: &Rc<App>) -> Option<adw::SwitchRow> {
     let row = adw::SwitchRow::builder()
         .title(t("Do Not Disturb"))
         .subtitle(t(
-            "No notifications while somebody is on the phone, except for more calls",
+            "Notifications only go to the list, more calls get through",
         ))
         .active(settings::quiet())
         .build();

@@ -107,6 +107,11 @@ impl Talks {
             row.add_suffix(&hang_up("app.hang-up"));
             rows.push(row);
         }
+        let ours = state
+            .talks
+            .iter()
+            .filter(|t| state.here == Some(t.extension))
+            .count();
         for talk in &state.talks {
             let mut details = vec![if talk.outgoing {
                 t("Outgoing")
@@ -141,7 +146,10 @@ impl Talks {
             if here {
                 row.set_action_name(Some("app.phone-show"));
                 row.set_activatable(true);
-                row.add_suffix(&hang_up("app.phone-hang-up"));
+                // With two, its window shows which one is meant.
+                if ours == 1 {
+                    row.add_suffix(&hang_up("app.phone-hang-up"));
+                }
             } else if talk.since.is_none() && state.dialed == Some(talk.connection) {
                 row.add_suffix(&hang_up("app.hang-up"));
             }

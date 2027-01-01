@@ -9,6 +9,7 @@ use gtk::{gio, glib};
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
 use crate::columns::Groups;
+use crate::spam::{self, Mark};
 use crate::text::{self, fill, t};
 
 pub fn clear(page: &impl Groups, groups: Vec<adw::PreferencesGroup>) {
@@ -155,6 +156,7 @@ pub fn add_number_actions(
     row: &impl IsA<adw::ActionRow>,
     number: &str,
     name: Option<&str>,
+    can_report: bool,
     extra: Option<&gio::Menu>,
 ) {
     let target = (number, name.unwrap_or(number)).to_variant();
@@ -182,6 +184,9 @@ pub fn add_number_actions(
         ));
     }
     menu.append_item(&item(&t("Block Number…"), "app.block", &target));
+    if can_report {
+        menu.append_item(&report_item(number));
+    }
     if let Some(extra) = extra {
         menu.append_section(None, extra);
     }
@@ -192,6 +197,14 @@ pub fn item(label: &str, action: &str, target: &glib::Variant) -> gio::MenuItem 
     let item = gio::MenuItem::new(Some(label), None);
     item.set_action_and_target_value(Some(action), Some(target));
     item
+}
+
+fn report_item(number: &str) -> gio::MenuItem {
+    item(
+        &t("Report as Spam…"),
+        "app.report-spam",
+        &number.to_variant(),
+    )
 }
 
 pub fn menu_button(menu: &gio::Menu) -> gtk::MenuButton {
@@ -225,7 +238,7 @@ fn plain_property(name: &str, value: &str) -> adw::ActionRow {
         .build()
 }
 
-fn copy_button(value: &str) -> gtk::Button {
+pub fn copy_button(value: &str) -> gtk::Button {
     gtk::Button::builder()
         .icon_name("edit-copy-symbolic")
         .tooltip_text(t("Copy"))
@@ -291,14 +304,15 @@ pub fn call_kind(call: &Call) -> (&'static str, String) {
 }
 
 /// `short` leaves out what is right next to it, see [`crate::person`].
-pub fn call_row(call: &Call, with_day: bool, short: bool) -> adw::ActionRow {
+pub fn call_row(call: &Call, mark: &Mark, with_day: bool, short: bool) -> adw::ActionRow {
     let (icon, kind) = call_kind(call);
     let title = call
         .name
         .clone()
         .or_else(|| call.number.clone())
         .unwrap_or_else(|| t("Withheld number"));
-    let mut details = vec![kind];
+    let mut details: Vec<_> = mark.hit.as_ref().map(spam::title).into_iter().collect();
+    details.push(kind);
     if call.name.is_some() && !short {
         details.extend(call.number.clone());
     }
@@ -317,11 +331,27 @@ pub fn call_row(call: &Call, with_day: bool, short: bool) -> adw::ActionRow {
         .subtitle(join(&details))
         .use_markup(false)
         .build();
-    row.add_prefix(&gtk::Image::from_icon_name(icon));
+    let image = gtk::Image::from_icon_name(icon);
+    if mark.hit.is_some() {
+        image.set_icon_name(Some("dialog-warning-symbolic"));
+        image.add_css_class("warning");
+    }
+    row.add_prefix(&image);
     let delete = delete_call_menu(call);
     match call.number.as_ref().filter(|_| !short) {
-        Some(number) => add_number_actions(&row, number, call.name.as_deref(), Some(&delete)),
-        None => row.add_suffix(&menu_button(&delete)),
+        Some(number) => {
+            let name = call.name.as_deref();
+            add_number_actions(&row, number, name, mark.can_report, Some(&delete));
+        }
+        None => {
+            let menu = gio::Menu::new();
+            // The rest is next to the list.
+            if let Some(number) = call.number.as_ref().filter(|_| mark.can_report) {
+                menu.append_item(&report_item(number));
+            }
+            menu.append_section(None, &delete);
+            row.add_suffix(&menu_button(&menu));
+        }
     }
     row
 }

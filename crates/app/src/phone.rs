@@ -8,16 +8,17 @@ use gtk::{gio, glib};
 use klingeldraht_core::desk::Desk;
 use klingeldraht_core::phonebook::Directory;
 use klingeldraht_core::service::Ringing;
-use klingeldraht_sip::{Command, End, Event, State, next_id};
+use klingeldraht_core::spam::Hit;
+use klingeldraht_sip::{Command, End, Event, Media, State, next_id};
 use klingeldraht_voice::{Line, Tone};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::app::{self, App};
-use crate::phone_window::Window;
+use crate::phone_window::{Side, Window};
 use crate::sound::{Choice, Job, Report, Sound};
 use crate::text::{fill, t};
-use crate::{notify, settings};
+use crate::{notify, settings, spam};
 
 /// The call monitor tells the same at about the same time.
 const MATCH: Duration = Duration::from_millis(400);
@@ -56,8 +57,13 @@ pub struct Call {
     /// It rings on silently here.
     ignored: bool,
     line: Option<Line>,
+    media: Option<Media>,
+    /// The other side waits until the user comes back.
+    pub held: bool,
     /// What the call monitor calls it.
     connection: Option<u32>,
+    /// Others have reported the caller.
+    pub hit: Option<Hit>,
 }
 
 impl Call {
@@ -73,6 +79,10 @@ impl Call {
             self.stage,
             Stage::Dialing | Stage::Waiting | Stage::Talking(_)
         )
+    }
+
+    pub fn is_talk(&self) -> bool {
+        matches!(self.stage, Stage::Talking(_))
     }
 
     fn rings(&self) -> bool {
@@ -96,6 +106,8 @@ pub struct Phone {
     calls: RefCell<Vec<Call>>,
     /// The call the sound belongs to.
     sounding: Cell<Option<u32>>,
+    /// Two calls are about to become one.
+    joining: Cell<bool>,
     sound: OnceCell<Sound>,
     errors: RefCell<Option<gst::bus::BusWatchGuard>>,
     window: RefCell<Option<Rc<Window>>>,
@@ -155,12 +167,70 @@ impl Phone {
     /// The one the window is about.
     fn current(&self) -> Option<Call> {
         let calls = self.calls.borrow();
+        let is_over = |c: &&Call| matches!(c.stage, Stage::Over(_));
         calls
             .iter()
-            .find(|c| c.is_busy())
+            .find(|c| c.is_busy() && !c.held)
+            // Why there was no talk, before going back to who waits.
+            .or_else(|| calls.iter().find(is_over))
+            .or_else(|| calls.iter().find(|c| c.is_busy()))
             .or_else(|| calls.iter().find(|c| c.rings()))
-            .or_else(|| calls.iter().find(|c| matches!(c.stage, Stage::Over(_))))
             .cloned()
+    }
+
+    /// The one that waits meanwhile.
+    fn waiting(&self, current: &Call) -> Option<Call> {
+        let calls = self.calls.borrow();
+        calls.iter().find(|c| c.held && c.id != current.id).cloned()
+    }
+
+    fn hold_call(&self, id: u32, on: bool) {
+        self.edit(id, |c| {
+            c.held = on;
+            if let Some(media) = c.media.as_mut().filter(|_| !on) {
+                // What the router is going to say.
+                media.receive = true;
+            }
+        });
+        self.send(Command::Hold { id, on });
+    }
+
+    /// Nobody is ended for the next call as long as one of two can wait.
+    fn must_end(&self, next: u32) -> Option<u32> {
+        let calls = self.calls.borrow();
+        let others = || calls.iter().filter(|c| c.id != next && c.is_busy());
+        others()
+            .find(|c| !c.held && (!c.is_talk() || others().any(|o| o.held)))
+            .map(|c| c.id)
+    }
+
+    /// Connects microphone and speaker with the call that is not on hold.
+    fn route(&self) {
+        let call = {
+            let calls = self.calls.borrow();
+            calls
+                .iter()
+                .find(|c| c.is_busy() && !c.held && c.media.is_some())
+                .cloned()
+        };
+        let id = call.as_ref().map(|c| c.id);
+        if self.sounding.get() == id {
+            return;
+        }
+        if self.sounding.replace(id).is_some() {
+            self.errors.replace(None);
+            self.job(Job::End);
+        }
+        if let Some(Call {
+            line: Some(line),
+            media: Some(media),
+            muted,
+            ..
+        }) = call
+        {
+            self.job(Job::Talk(line, media));
+            self.job(Job::Mute(muted));
+        }
     }
 }
 
@@ -189,6 +259,7 @@ pub fn restart(app: &Rc<App>) {
     phone.job(Job::Tone(None));
     phone.job(Job::End);
     phone.sounding.set(None);
+    phone.joining.set(false);
     phone.state.set(None);
     let login = phone.login.get().wrapping_add(1);
     phone.login.set(login);
@@ -285,22 +356,29 @@ fn handle(app: &Rc<App>, event: Event) {
             }
         }
         Event::Media { id, media } => {
-            let Some(line) = phone.edit(id, |c| {
+            phone.edit(id, |c| {
                 c.has_keys = media.keys.is_some();
-                c.line.clone()
-            }) else {
-                return;
-            };
+                c.media = Some(media.clone());
+            });
             if phone.sounding.get() == Some(id) {
                 phone.job(Job::Change(media));
-            } else if let Some(line) = line {
-                phone.sounding.set(Some(id));
-                phone.job(Job::Talk(line, media));
+            } else {
+                phone.route();
             }
         }
         Event::Answered(id) => {
             phone.job(Job::Tone(None));
             phone.edit(id, |c| c.stage = Stage::Talking(Instant::now()));
+        }
+        // The window showed it at once.
+        Event::Held { .. } => return,
+        Event::Joined(done) => {
+            phone.joining.set(false);
+            if done {
+                app.toast(&t("Both are connected with each other"));
+            } else {
+                tell(app, &t("Not connected, both are still there"));
+            }
         }
         Event::Ended { id, end } => return ended(app, id, end),
     }
@@ -331,7 +409,10 @@ fn incoming(app: &Rc<App>, id: u32, number: Option<String>, name: Option<String>
         has_keys: false,
         ignored: false,
         line: None,
+        media: None,
+        held: false,
         connection: None,
+        hit: None,
     });
     phone.job(Job::Tone(Some(if busy { Tone::Knock } else { Tone::Ring })));
     let known: Vec<Ringing> = app.ringing().into_iter().collect();
@@ -343,6 +424,10 @@ fn incoming(app: &Rc<App>, id: u32, number: Option<String>, name: Option<String>
                 .edit(id, |c| c.connection.is_none())
                 .unwrap_or_default();
             if alone {
+                let who = app.phone.edit(id, |c| (c.number.clone(), c.name.clone()));
+                if let Some((number, name)) = who {
+                    spam::check(&app, number.as_deref(), name.as_deref());
+                }
                 announce(&app, id);
             }
         });
@@ -410,14 +495,44 @@ pub fn matches(app: &Rc<App>, ringing: &Ringing) -> bool {
     true
 }
 
+/// The caller turned out as a likely spam caller.
+pub fn warn(app: &Rc<App>, same: &dyn Fn(&str) -> bool) {
+    let found: Vec<_> = {
+        let calls = app.phone.calls.borrow();
+        let theirs = calls
+            .iter()
+            .filter(|c| !c.outgoing && c.name.is_none() && c.number.as_deref().is_some_and(same));
+        theirs.map(|c| (c.id, c.connection.is_none())).collect()
+    };
+    for (id, alone) in &found {
+        note_hit(app, *id);
+        if *alone {
+            announce(app, *id);
+        }
+    }
+    if !found.is_empty() {
+        changed(app);
+    }
+}
+
+fn note_hit(app: &App, id: u32) {
+    let who = app.phone.edit(id, |c| (c.number.clone(), c.name.clone()));
+    if let Some((number, name)) = who {
+        let hit = spam::warning(app, number.as_deref(), name.as_deref());
+        app.phone.edit(id, |c| c.hit = hit);
+    }
+}
+
 fn announce(app: &Rc<App>, id: u32) {
     let busy = app.phone.is_talking();
+    note_hit(app, id);
     let Some(call) = app.phone.edit(id, |c| c.clone()).filter(Call::rings) else {
         return;
     };
     // During a talk, nothing else would tell of it.
     if settings::notify().calls || busy {
-        app.notify(&call.note(), &notify::ringing_here(&call, busy));
+        let what = busy.then(|| app.phone.must_end(id).is_some());
+        app.notify(&call.note(), &notify::ringing_here(&call, what));
     }
 }
 
@@ -432,6 +547,7 @@ fn ended(app: &Rc<App>, id: u32, end: End) {
         phone.errors.replace(None);
         phone.job(Job::End);
     }
+    let waits = phone.calls.borrow().iter().any(|c| c.id != id && c.held);
     let reason = match end {
         End::Normal | End::Elsewhere => None,
         // One that rang here is reported as missed.
@@ -451,7 +567,11 @@ fn ended(app: &Rc<App>, id: u32, end: End) {
         .any(|c| c.id != id && c.rings() && c.line.is_none());
     if next && call.is_busy() {
         // It only knocked so far.
-        phone.job(Job::Tone(Some(Tone::Ring)));
+        phone.job(Job::Tone(Some(if waits {
+            Tone::Knock
+        } else {
+            Tone::Ring
+        })));
     } else if !next {
         phone.job(Job::Tone(
             (end == End::Busy && call.outgoing).then_some(Tone::Busy),
@@ -485,9 +605,10 @@ fn dismiss(app: &Rc<App>, id: u32) {
 
 pub fn dial(app: &Rc<App>, number: String, name: Option<String>) {
     let phone = &app.phone;
-    if phone.is_talking() {
-        app.toast(&t("Hang up first"));
-        return show(app);
+    let id = next_id();
+    if phone.must_end(id).is_some() {
+        show(app);
+        return tell(app, &t("Hang up first"));
     }
     if !phone.is_ready() {
         return app.toast(&t("This computer is not connected as a phone"));
@@ -499,13 +620,13 @@ pub fn dial(app: &Rc<App>, number: String, name: Option<String>) {
             return app.toast(&t("The sound device does not work"));
         }
     };
-    let id = next_id();
     // The last one may still say why it failed.
     phone
         .calls
         .borrow_mut()
         .retain(|c| !matches!(c.stage, Stage::Over(_)));
     phone.job(Job::Tone(None));
+    make_wait(phone, id);
     phone.send(Command::Dial {
         id,
         number: number.clone(),
@@ -524,10 +645,73 @@ pub fn dial(app: &Rc<App>, number: String, name: Option<String>) {
         has_keys: false,
         ignored: false,
         line: Some(line),
+        media: None,
+        held: false,
         connection: None,
+        hit: None,
     });
     show(app);
     changed(app);
+}
+
+/// Whoever talks now has to wait for the call with this id.
+fn make_wait(phone: &Phone, next: u32) {
+    let talks: Vec<u32> = {
+        let calls = phone.calls.borrow();
+        let talks = calls
+            .iter()
+            .filter(|c| c.id != next && c.is_talk() && !c.held);
+        talks.map(|c| c.id).collect()
+    };
+    for id in talks {
+        phone.hold_call(id, true);
+    }
+    phone.route();
+}
+
+/// Puts the call on hold, or goes back to it.
+pub fn toggle_hold(app: &Rc<App>) {
+    if let Some(call) = app.phone.current().filter(Call::is_talk) {
+        app.phone.hold_call(call.id, !call.held);
+        app.phone.route();
+        changed(app);
+    }
+}
+
+/// Goes on with the one who waits.
+pub fn switch(app: &Rc<App>) {
+    let phone = &app.phone;
+    let Some(current) = phone.current().filter(|_| !phone.joining.get()) else {
+        return;
+    };
+    let Some(other) = phone.waiting(&current) else {
+        return;
+    };
+    match current.stage {
+        Stage::Talking(_) => phone.hold_call(current.id, true),
+        Stage::Over(_) => phone.calls.borrow_mut().retain(|c| c.id != current.id),
+        _ => return,
+    }
+    phone.job(Job::Tone(None));
+    phone.hold_call(other.id, false);
+    phone.route();
+    changed(app);
+}
+
+/// Brings the two others together.
+pub fn join(app: &Rc<App>) {
+    let phone = &app.phone;
+    let Some(current) = phone.current().filter(Call::is_talk) else {
+        return;
+    };
+    if let Some(held) = phone.waiting(&current).filter(|_| !phone.joining.get()) {
+        phone.joining.set(true);
+        phone.send(Command::Join {
+            held: held.id,
+            other: current.id,
+        });
+        changed(app);
+    }
 }
 
 pub fn answer(app: &Rc<App>, id: u32) {
@@ -548,15 +732,9 @@ pub fn answer(app: &Rc<App>, id: u32) {
     };
     app.withdraw(&note);
     phone.job(Job::Tone(None));
-    let before: Vec<u32> = phone
-        .calls
-        .borrow()
-        .iter()
-        .filter(|c| c.id != id && c.is_busy())
-        .map(|c| c.id)
-        .collect();
-    for other in before {
-        phone.send(Command::HangUp(other));
+    match phone.must_end(id) {
+        Some(other) => phone.send(Command::HangUp(other)),
+        None => make_wait(phone, id),
     }
     phone.send(Command::Answer { id, local });
     show(app);
@@ -592,7 +770,7 @@ pub fn mute(app: &Rc<App>, on: bool) {
 }
 
 pub fn press(app: &Rc<App>, key: char) {
-    if let Some(call) = app.phone.current().filter(|c| c.has_keys) {
+    if let Some(call) = app.phone.current().filter(|c| c.has_keys && !c.held) {
         app.phone.edit(call.id, |c| c.typed.push(key));
         app.phone.job(Job::Key(key));
         changed(app);
@@ -613,6 +791,19 @@ pub fn use_devices(app: &Rc<App>, choice: Choice) -> Result<(), String> {
     Ok(())
 }
 
+fn phone_side(app: &App, call: &Call) -> Side {
+    Side {
+        waiting: app.phone.waiting(call),
+        joining: app.phone.joining.get(),
+    }
+}
+
+/// The dialog to pick who gets the call belongs to the window of the call.
+pub fn parent(app: &App) -> Option<gtk::Widget> {
+    let window = app.phone.window.borrow();
+    window.as_ref().map(|w| w.widget())
+}
+
 /// Brings the window of the call to the front.
 pub fn show(app: &Rc<App>) {
     let Some(call) = app.phone.current() else {
@@ -622,7 +813,7 @@ pub fn show(app: &Rc<App>) {
         app.phone.window.replace(Some(Window::new(app)));
     }
     if let Some(window) = &*app.phone.window.borrow() {
-        window.update(&call);
+        window.update(&call, phone_side(app, &call));
         window.present();
     }
     app.withdraw(notify::TALK);
@@ -657,7 +848,7 @@ fn changed(app: &Rc<App>) {
     match current {
         Some(call) => {
             if let Some(window) = &*phone.window.borrow() {
-                window.update(&call);
+                window.update(&call, phone_side(app, &call));
             }
         }
         None => {

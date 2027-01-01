@@ -13,6 +13,7 @@ use crate::duo::{self, Duo};
 use crate::pane::Pane;
 use crate::person::{self, Who};
 use crate::rows;
+use crate::spam;
 use crate::talks::Talks;
 use crate::text::{self, t};
 
@@ -215,7 +216,7 @@ impl Calls {
 
     fn row(self: &Rc<Self>, call: &Call) -> adw::ActionRow {
         let wide = self.duo.is_wide();
-        let row = rows::call_row(call, false, wide);
+        let row = rows::call_row(call, &spam::mark(&self.app, call), false, wide);
         if let Some(number) = call.number.clone().filter(|_| wide) {
             let key = hidden::key(call);
             duo::set_key(&row, &key);

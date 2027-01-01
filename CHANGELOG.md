@@ -30,7 +30,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Several phone books: switch, create and delete them, choose one for a new contact
 - Import and export contacts as vCard files
 - Names from GNOME Contacts for numbers that the router does not know, off by default
+- Two calls at once on the computer: hold, answer a second call without ending the first,
+  switch between them, and ask somebody before you transfer a call
 - Pause music while somebody is on the phone, off by default
+- Do Not Disturb while somebody is on the phone, off by default, only in GNOME. Further
+  calls get through, and your own choice in GNOME is left alone
+- Prepared, but not shown yet: warnings of likely spam callers with the list of PhoneBlock,
+  and reporting numbers there. PhoneBlock has to accept the app first
 - Answering machine: listen, mark, delete
 - Phone book: search, create, edit and delete contacts, block and unblock numbers
 - Extensions of a company get its name if the phone book has its number ending in "-0"

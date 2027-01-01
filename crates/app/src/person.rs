@@ -12,7 +12,7 @@ use klingeldraht_core::phonebook::{Contact, Number};
 
 use crate::app::{App, State};
 use crate::text::{fill, t};
-use crate::{contacts, messages, rows};
+use crate::{contacts, messages, rows, spam};
 
 const LATEST: usize = 10;
 
@@ -113,7 +113,7 @@ impl Page {
                     .subtitle(contacts::kind(number))
                     .use_markup(false)
                     .build();
-                rows::add_number_actions(&row, &number.number, Some(&person.name), None);
+                rows::add_number_actions(&row, &number.number, Some(&person.name), false, None);
                 group.add(&row);
             }
             groups.push(group);
@@ -201,6 +201,16 @@ impl Page {
                     &gtk::Label::builder()
                         .label(rows::join(&details))
                         .css_classes(["dimmed"])
+                        .build(),
+                );
+            }
+            if let Some(hit) = spam::hit(&self.app, Some(&number.number), None).filter(|_| !named) {
+                column.append(
+                    &gtk::Label::builder()
+                        .label(rows::join(&[spam::title(&hit), spam::reports(&hit)]))
+                        .wrap(true)
+                        .justify(gtk::Justification::Center)
+                        .css_classes(["warning"])
                         .build(),
                 );
             }

@@ -152,7 +152,7 @@ def gone(text):
 
 def go(title):
     """Picks a page in the sidebar."""
-    if os.environ.get("LOOK") or os.environ.get("DELETE") and os.environ.get("DARK"):
+    if os.environ.get("LOOK") or any(map(os.environ.get, ("DELETE", "SPAM"))) and os.environ.get("DARK"):
         press("Zurück")
         time.sleep(0.5)
     item = node(title, "label")  # the first one is in the sidebar
@@ -243,7 +243,8 @@ def faxes():
     press_in_dialog("Schließen")
     see("2 Seiten · Besetzt")
     action("resend-fax", GLib.Variant("u", 1))
-    time.sleep(1)
+    # The preview takes a while on a busy computer.
+    until(lambda: node("Senden", "button").get_state_set().contains(Atspi.StateType.SENSITIVE), "not ready to send")
     press("Senden")
     time.sleep(0.3)
     key(0xFF1B)
@@ -572,8 +573,13 @@ def start():
 
     fake.write("missed 02214710277\npause\n")
     time.sleep(0.3)
+    # As if the app had crashed during a call.
+    with open(f"{os.environ['XDG_CONFIG_HOME']}/klingeldraht/settings.ini", "a") as f:
+        f.write("\n[Phone]\ndo-not-disturb-now=true\n")
+    banners(False)
     app = subprocess.Popen([binary])
     see("Letzte Anrufe")
+    until(banners, "no notifications after a crash")
     assert "Wird geladen …" not in [n for _, n in texts()], texts()
     shot("120-start")
     for page, text in (("Anrufe", "Eingehend · 01713920021 · 4 Min."), ("Telefonbuch", "Jonas Albrecht"), ("Geräte", "Arbeitszimmer-PC"), ("WLAN", "Gastzugang"), ("Internet", "IPv4-Adresse")):
@@ -1326,7 +1332,7 @@ def phone():
     # Somebody else knocks and is ignored.
     before = len(notes())
     print("022147102330", file=fake)
-    note("AddNotification", "Annehmen beendet das laufende Gespräch", before)
+    note("AddNotification", "Annehmen hält das laufende Gespräch", before)
     action("phone-hang-up")
     see("Annehmen")
     press("Ignorieren")
@@ -1372,6 +1378,255 @@ def phone():
     careful()
     press("Entfernen")
     see("Mit Headset oder Lautsprecher")
+
+
+def two_calls():
+    """Hold, switch, and bring two others together."""
+    def holds():
+        with open(f"{os.environ['HOME']}/box.log") as f:
+            before = sum(line.startswith("holds") for line in f)
+        print("holds", file=fake)
+        return until(lambda: [line for line in open(f"{os.environ['HOME']}/box.log") if line.startswith("holds")][before:],
+                     "no answer")[0].split()[1:]
+
+    def held(count):
+        until(lambda: holds()[0] == str(count), f"not {count} on hold")
+        ok(f"{count} on hold at the router")
+
+    action("preferences")
+    press("Telefon")
+    phone_ready()
+    close("Klingelt über")
+    print("03023125014", file=fake)
+    see("Ruft 4711 an")
+    press("Annehmen")
+    see("0:01")
+    see("Weiterverbinden …")
+    shot("150-talk")
+    press("Halten")
+    see("Gehalten · ")
+    held(1)
+    shot("151-held")
+    press("Fortsetzen")
+    gone("Gehalten · ")
+    held(0)
+
+    # Ask somebody else first.
+    open_row("Weiterverbinden …")
+    see("Telefone an der Box")
+    see("Alle (Rundruf)")
+    time.sleep(0.5)
+    shot("152-whom")
+    write("Name oder Nummer", "030 23125999")
+    press_in_dialog("Anrufen")
+    see("Besetzt")
+    see("Gehalten")
+    shot("153-busy")
+    held(1)
+    press("Fortsetzen")
+    gone("Besetzt")
+    held(0)
+    open_row("Weiterverbinden …")
+    see("Telefone an der Box")
+    write("Name oder Nummer", "Marlene")
+    see("Marlene Vogt")
+    write("Name oder Nummer", "04066969118")
+    press_in_dialog("Anrufen")
+    see("Es klingelt …")
+    time.sleep(0.3)
+    shot("154-asks")
+    print("answer", file=fake)
+    see("0:01")
+    see("Verbinden")
+    shot("155-two")
+    press("Wechseln")
+    time.sleep(0.5)
+    held(1)
+    shot("156-switched")
+    press("Ziffern")
+    time.sleep(0.5)
+    shot("157-keys")
+    press("Ziffern")
+
+    # It does not work at first.
+    print("no join", file=fake)
+    press("Verbinden")
+    see("Nicht verbunden, beide sind noch da")
+    shot("158-not-joined")
+    print("join works", file=fake)
+    time.sleep(0.2)
+    press("Verbinden")
+    gone("Mikrofon und Lautsprecher")
+    assert holds() == ["0", "1"], holds()
+    see("Beide sind miteinander verbunden")
+
+    # Somebody else calls, and the first one is there again afterwards.
+    print("03023125014", file=fake)
+    see("Ruft 4711 an")
+    press("Annehmen")
+    see("0:01")
+    before = len(notes())
+    print("022147102330", file=fake)
+    note("AddNotification", "Annehmen hält das laufende Gespräch", before)
+    calls = [n for n in notes()[before:] if "phone-answer" in json.dumps(n)]
+    action("phone-answer", GLib.Variant("u", int(re.search(r"phone-answer.*?(\d+)", json.dumps(calls[-1]))[1])))
+    see("Gehalten")
+    see("022147102330")
+    held(1)
+    before = len(notes())
+    print("022147102331", file=fake)
+    note("AddNotification", "Annehmen beendet das laufende Gespräch", before)
+    print("missed", file=fake)
+    print("end last", file=fake)
+    see("Gehalten · ")
+    shot("159-waits")
+    press("Fortsetzen")
+    held(0)
+    press("Auflegen")
+    gone("Mikrofon und Lautsprecher")
+
+
+def phoneblock_group():
+    action("preferences")
+    press("Telefon")
+    see("Vor Werbeanrufern warnen")
+
+
+def phoneblock_link(answer):
+    press_in_dialog("Einrichten …")
+    see("Nur ein Stück Prüfsumme")
+    time.sleep(0.4)
+    shot("140-about")
+    press("Weiter")
+    see("BKTR-WMQX")
+    see("Wartet auf die Bestätigung")
+    shot("141-code")
+    print(answer, file=fake)
+
+
+def spam():
+    """Warnings of likely spam callers, with a pretend PhoneBlock."""
+    def told():
+        with open(f"{os.environ['HOME']}/box.log") as f:
+            before = f.read().count("told")
+        print("told", file=fake)
+        return until(lambda: [line for line in open(f"{os.environ['HOME']}/box.log") if line.startswith("told")][before:],
+                     "no answer")[0]
+
+    # Nobody is asked before.
+    print("02214710233", file=fake)
+    note("AddNotification", "02214710233 ruft an", 0)
+    print("", file=fake)
+    time.sleep(1)
+    assert told().startswith("told [] []"), told()
+    ok("off at first")
+
+    phoneblock_group()
+    open_row("Vor Werbeanrufern warnen")
+    shot("139-before")
+    phoneblock_link("no link")
+    see("Bei PhoneBlock abgelehnt")
+    press("Abbrechen")
+    time.sleep(0.5)
+    phoneblock_link("link")
+    see("Klingeldraht warnt jetzt vor Werbeanrufern")
+    see("Verbunden seit")
+    assert is_on("Vor Werbeanrufern warnen") and not is_on("Treffer melden")
+    shot("142-linked")
+    close("Verbunden seit")
+
+    since = len(notes())
+    print("02214710233", file=fake)
+    note("AddNotification", "02214710233 ruft an", since)
+    note("AddNotification", "Vermutlich Werbung: 02214710233", since)
+    note("AddNotification", "34 Meldungen bei PhoneBlock · auf 4711", since)
+    since = len(notes())
+    print("", file=fake)
+    note("AddNotification", "Verpasster Anruf: 02214710233", since)
+    note("AddNotification", "34 Meldungen bei PhoneBlock", since)
+    # Known in the phone book, and one without enough reports.
+    for number in ("03023125014", "04066969133"):
+        since = len(notes())
+        print(number, file=fake)
+        note("AddNotification", "ruft an", since)
+        print("", file=fake)
+        time.sleep(1)
+        assert not any("PhoneBlock" in json.dumps(n) for n in notes()[since:]), notes()[since:]
+    asked = re.findall(r'"(.*?)"', told())
+    assert len(asked) == 2 and all(len(a) == 4 for a in asked), asked
+    ok("asks only for strangers, and only with a part of the checksum")
+
+    go("Anrufe")
+    see("Vermutlich Werbung · ")
+    shot("143-calls")
+    action("report-spam", GLib.Variant("s", "02214710233"))
+    see("Worum ging es?")
+    shot("144-report")
+    press("Melden")
+    see("Nummer gemeldet")
+    assert '("+492214710233", Some("E_ADVERTISING"))' in told(), told()
+
+    # Report hits, too. The same caller is not looked up again.
+    phoneblock_group()
+    switch("Treffer melden")
+    close("Verbunden seit")
+    since = len(notes())
+    print("02214710233", file=fake)
+    note("AddNotification", "Vermutlich Werbung: 02214710233", since)
+    until(lambda: '("00492214710233", None)' in told(), "not reported")
+    assert len(re.findall(r'"[0-9a-f]{4}"', told())) == 2, told()
+    print("", file=fake)
+    ok("reports the hit")
+
+    # The user has taken the access back at PhoneBlock.
+    print("unlink", file=fake)
+    print("02214710277", file=fake)
+    phoneblock_group()
+    see("PhoneBlock akzeptiert diese App nicht mehr")
+    shot("145-lost")
+    print("", file=fake)
+    press("Daten")
+    see("1 Nummer")
+    shot("146-data")
+    action("delete-spam")
+    see("Werbeanrufer vergessen?")
+    careful()
+    press_in_dialog("Löschen")
+    gone("1 Nummer")
+
+
+def spam_here():
+    """The same on this computer as a phone, and disconnecting."""
+    phoneblock_group()
+    phone_ready()
+    open_row("Vor Werbeanrufern warnen")
+    phoneblock_link("link")
+    see("Verbunden seit")
+    close("Verbunden seit")
+    print("02214710277", file=fake)
+    see("Vermutlich Betrug\n120 Meldungen bei PhoneBlock")
+    shot("147-rings")
+    print("", file=fake)
+    gone("Vermutlich Betrug")
+    phoneblock_group()
+    press("Trennen …")
+    see("PhoneBlock trennen?")
+    careful()
+    press_in_dialog("Trennen")
+    see("PhoneBlock getrennt")
+    see("Mit der gemeinsamen Liste von PhoneBlock")
+    close("Mit der gemeinsamen Liste von PhoneBlock")
+
+
+def phone_ready():
+    """Makes this computer a phone, from its preferences."""
+    press("Am Rechner telefonieren")
+    press("Weiter")
+    see("Wartet auf die Bestätigung")
+    print("confirm", file=fake)
+    see("Ton prüfen")
+    press("Fertig")
+    see("Angemeldet, intern **620")
 
 
 CARDS = """BEGIN:VCARD
@@ -1841,9 +2096,14 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS", "DELETE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS", "DELETE", "SPAM"))):
     pages()
     shortcuts()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("SPAM"):
+    spam() if os.environ["SPAM"] == "1" else spam_here()
     action("quit")
     app.wait(5)
     sys.exit()
@@ -1857,7 +2117,7 @@ if os.environ.get("WIDE"):
     wide() if os.environ["WIDE"] == "1" else wide_faxes()
     sys.exit()
 if os.environ.get("PHONE"):
-    phone()
+    phone() if os.environ["PHONE"] == "1" else two_calls()
     action("quit")
     app.wait(5)
     sys.exit()

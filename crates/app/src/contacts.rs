@@ -331,7 +331,13 @@ fn add_contact(group: &adw::PreferencesGroup, contact: &Contact) {
             .use_markup(false)
             .build();
         let menu = place.map(rows::contact_menu);
-        rows::add_number_actions(&row, &number.number, Some(&contact.name), menu.as_ref());
+        rows::add_number_actions(
+            &row,
+            &number.number,
+            Some(&contact.name),
+            false,
+            menu.as_ref(),
+        );
         group.add(&row);
         return;
     }
@@ -356,7 +362,7 @@ fn add_contact(group: &adw::PreferencesGroup, contact: &Contact) {
             .subtitle(kind(number))
             .use_markup(false)
             .build();
-        rows::add_number_actions(&child, &number.number, Some(&contact.name), None);
+        rows::add_number_actions(&child, &number.number, Some(&contact.name), false, None);
         row.add_row(&child);
     }
     group.add(&row);

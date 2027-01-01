@@ -248,74 +248,79 @@ pub fn link_number(link: &str) -> Option<String> {
         .then(|| number.to_owned())
 }
 
-/// Asks for a number. `number` and `name` are filled in, if there are any.
-pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
-    // Another link was clicked meanwhile.
-    if let Some(old) = app.window().and_then(|w| w.visible_dialog())
-        && old.title() == t("Dial Number")
-    {
-        old.force_close();
-    }
-    let entry = config::entry(&t("Name or Number"), "");
-    let list = config::group("", &[entry.upcast_ref()]);
-    let phone = PhoneRow::new(app, &t("Pick it up to start the call"));
-    let form = Form::new(
-        &t("Dial Number"),
-        &t("Call"),
-        &[&list, &config::group("", &[phone.row.upcast_ref()])],
-    );
-    form.set_height(460);
+/// Where a name or a number is typed, with what fits from the phone book.
+struct Search {
+    entry: adw::EntryRow,
+    list: adw::PreferencesGroup,
+    picked: Rc<RefCell<Option<(String, String)>>>,
+}
 
-    // The name belongs to the number it came with.
-    let picked = Rc::new(RefCell::new(
-        name.filter(|n| *n != number)
-            .map(|n| (number.to_owned(), n.to_owned())),
-    ));
-    let shown: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::default();
-    entry.connect_changed({
-        let (app, picked, list) = (app.clone(), picked.clone(), list.clone());
-        move |entry| {
-            for row in shown.take() {
-                list.remove(&row);
+impl Search {
+    fn new(app: &Rc<App>, number: &str, name: Option<&str>) -> Self {
+        let entry = config::entry(&t("Name or Number"), "");
+        let list = config::group("", &[entry.upcast_ref()]);
+        // The name belongs to the number it came with.
+        let picked = Rc::new(RefCell::new(
+            name.filter(|n| *n != number)
+                .map(|n| (number.to_owned(), n.to_owned())),
+        ));
+        let shown: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::default();
+        entry.connect_changed({
+            let (app, picked, list) = (app.clone(), picked.clone(), list.clone());
+            move |entry| {
+                for row in shown.take() {
+                    list.remove(&row);
+                }
+                let text = entry.text();
+                if picked.borrow().as_ref().is_some_and(|(n, _)| *n == *text) {
+                    return;
+                }
+                picked.replace(None);
+                let state = app.state.borrow();
+                let contacts = state.data.as_ref().map_or(&[][..], |d| &d.contacts);
+                for (name, number, kind) in hits(contacts, &text) {
+                    let row = adw::ActionRow::builder()
+                        .title(name)
+                        .subtitle(rows::join(&[number.to_owned(), kind]))
+                        .activatable(true)
+                        .use_markup(false)
+                        .build();
+                    row.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
+                    let (entry, picked) = (entry.downgrade(), picked.clone());
+                    let chosen = (number.to_owned(), name.to_owned());
+                    row.connect_activated(move |_| {
+                        if let Some(entry) = entry.upgrade() {
+                            picked.replace(Some(chosen.clone()));
+                            entry.set_text(&chosen.0);
+                            entry.grab_focus();
+                            entry.set_position(-1);
+                        }
+                    });
+                    list.add(&row);
+                    shown.borrow_mut().push(row);
+                }
             }
-            let text = entry.text();
-            if picked.borrow().as_ref().is_some_and(|(n, _)| *n == *text) {
-                return;
-            }
-            picked.replace(None);
-            let state = app.state.borrow();
-            let contacts = state.data.as_ref().map_or(&[][..], |d| &d.contacts);
-            for (name, number, kind) in hits(contacts, &text) {
-                let row = adw::ActionRow::builder()
-                    .title(name)
-                    .subtitle(rows::join(&[number.to_owned(), kind]))
-                    .activatable(true)
-                    .use_markup(false)
-                    .build();
-                row.add_prefix(&gtk::Image::from_icon_name("avatar-default-symbolic"));
-                let (entry, picked) = (entry.downgrade(), picked.clone());
-                let chosen = (number.to_owned(), name.to_owned());
-                row.connect_activated(move |_| {
-                    if let Some(entry) = entry.upgrade() {
-                        picked.replace(Some(chosen.clone()));
-                        entry.set_text(&chosen.0);
-                        entry.grab_focus();
-                        entry.set_position(-1);
-                    }
-                });
-                list.add(&row);
-                shown.borrow_mut().push(row);
-            }
+        });
+
+        // Looks for the number in the phone book.
+        entry.set_text(number);
+        Self {
+            entry,
+            list,
+            picked,
         }
-    });
+    }
 
-    // Looks for the number in the phone book.
-    entry.set_text(number);
+    fn focus(&self) {
+        self.entry.grab_focus();
+        self.entry.set_position(-1);
+    }
 
-    let field = entry.clone();
-    form.open(app, move |app, form| {
-        let text = entry.text().trim().to_owned();
-        let mut target = picked
+    /// Number and name, if there is no doubt.
+    fn target(&self, app: &App) -> Option<(String, Option<String>)> {
+        let text = self.entry.text().trim().to_owned();
+        let mut target = self
+            .picked
             .borrow()
             .clone()
             .filter(|(n, _)| *n == text)
@@ -331,7 +336,30 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
                 target = Some((number.to_owned(), Some(name.to_owned())));
             }
         }
-        let Some((number, name)) = target else {
+        target
+    }
+}
+
+/// Asks for a number. `number` and `name` are filled in, if there are any.
+pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
+    // Another link was clicked meanwhile.
+    if let Some(old) = app.window().and_then(|w| w.visible_dialog())
+        && old.title() == t("Dial Number")
+    {
+        old.force_close();
+    }
+    let search = Rc::new(Search::new(app, number, name));
+    let phone = PhoneRow::new(app, &t("Pick it up to start the call"));
+    let form = Form::new(
+        &t("Dial Number"),
+        &t("Call"),
+        &[&search.list, &config::group("", &[phone.row.upcast_ref()])],
+    );
+    form.set_height(460);
+
+    let field = search.clone();
+    form.open(app, move |app, form| {
+        let Some((number, name)) = search.target(app) else {
             return form.complain(&t("Enter a number or pick one from the phone book"));
         };
         let Some(chosen) = phone.chosen() else {
@@ -357,8 +385,74 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
             move |app, result| form.done(app, result, &t("Pick up the phone")),
         );
     });
-    field.grab_focus();
-    field.set_position(-1);
+    field.focus();
+}
+
+/// Asks who should get the call that the user has on this computer.
+pub fn transfer(app: &Rc<App>) {
+    let Some(parent) = phone::parent(app) else {
+        return;
+    };
+    let search = Rc::new(Search::new(app, "", None));
+    let home = adw::PreferencesGroup::builder()
+        .title(t("Phones on the Router"))
+        .description(t(
+            "They have internal numbers, such as **610. The router shows them in its list of phones.",
+        ))
+        .build();
+    {
+        let state = app.state.borrow();
+        let contacts = state.data.as_ref().map_or(&[][..], |d| &d.contacts);
+        let inside = contacts
+            .iter()
+            .flat_map(|c| c.numbers.iter().map(move |n| (c, n)))
+            .filter(|(_, n)| n.kind == "intern");
+        for (contact, number) in inside {
+            let row = adw::ActionRow::builder()
+                .title(&contact.name)
+                .subtitle(fill(&t("Internal {}"), &number.number))
+                .activatable(true)
+                .use_markup(false)
+                .build();
+            row.add_prefix(&gtk::Image::from_icon_name("phone-old-symbolic"));
+            let (search, chosen) = (
+                Rc::downgrade(&search),
+                (number.number.clone(), contact.name.clone()),
+            );
+            row.connect_activated(move |_| {
+                if let Some(search) = search.upgrade() {
+                    search.picked.replace(Some(chosen.clone()));
+                    search.entry.set_text(&chosen.0);
+                    search.focus();
+                }
+            });
+            home.add(&row);
+        }
+    }
+    let form = Form::new(
+        &t("Transfer"),
+        &t("Call"),
+        &[
+            &search.list,
+            &home,
+            &config::group(
+                &t(
+                    "The other side waits while you talk to the next one. You leave with “Connect”.",
+                ),
+                &[],
+            ),
+        ],
+    );
+    form.set_height(520);
+    let field = search.clone();
+    form.open_in(&parent, app, move |app, form| {
+        let Some((number, name)) = search.target(app) else {
+            return form.complain(&t("Enter a number or pick one from the phone book"));
+        };
+        form.close();
+        phone::dial(app, number, name);
+    });
+    field.focus();
 }
 
 /// Asks first: a phone somewhere in the home starts to ring.

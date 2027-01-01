@@ -7,6 +7,7 @@
 pub mod capi;
 mod config;
 mod data;
+pub mod phoneblock;
 pub mod sip;
 
 use std::collections::HashMap;
@@ -97,6 +98,8 @@ struct Inner {
     sound: Mutex<usize>,
     /// Nothing is answered while this is set.
     paused: AtomicBool,
+    phoneblock: Mutex<phoneblock::PhoneBlock>,
+    holding: Mutex<sip::Holding>,
     /// Added to each piece of sound of a fax.
     pace: std::time::Duration,
 }
@@ -223,6 +226,8 @@ impl FakeBox {
             keys: Mutex::default(),
             sound: Mutex::default(),
             paused: AtomicBool::default(),
+            phoneblock: Mutex::default(),
+            holding: Mutex::default(),
             pace: std::time::Duration::from_millis(pace),
         });
         let app = Router::new()
@@ -232,6 +237,14 @@ impl FakeBox {
             .route("/igdupnp/control/{service}", post(igd_control))
             .route("/config.export", get(backup))
             .route("/{list}", get(list))
+            .route("/phoneblock/api/link/start", post(phoneblock::start))
+            .route("/phoneblock/api/link/poll", post(phoneblock::poll))
+            .route("/phoneblock/api/check-prefix", get(phoneblock::check))
+            .route(
+                "/phoneblock/api/report-call/{phone}",
+                post(phoneblock::called),
+            )
+            .route("/phoneblock/api/rate", post(phoneblock::rate))
             .layer(axum::middleware::from_fn_with_state(state.clone(), pause))
             .with_state(state.clone());
 
@@ -279,7 +292,10 @@ impl FakeBox {
     /// Lets the phone ring. Returns how many listeners were told.
     pub fn ring(&self, caller: &str) -> usize {
         *self.state.ringing.lock().unwrap() = Some(caller.to_owned());
-        let connection = if self.state.busy.load(Relaxed) { 3 } else { 0 };
+        let connection = match (self.state.busy.load(Relaxed), self.connection()) {
+            (false, _) => 0,
+            (true, last) => last.max(2) + 1,
+        };
         self.state.connection.store(connection, Relaxed);
         self.order(sip::Order::Ring(caller.to_owned()));
         self.monitor_line("RING", &format!("{connection};{caller};4711;SIP0;"))
@@ -395,6 +411,34 @@ impl FakeBox {
         self.order(sip::Order::Stop);
     }
 
+    /// Only whoever came last hangs up.
+    pub fn end_last(&self) {
+        self.order(sip::Order::StopLast);
+    }
+
+    /// How many calls the IP phone has put on hold.
+    pub fn held(&self) -> usize {
+        self.state.holding.lock().unwrap().held.len()
+    }
+
+    /// The versions of its descriptions, they have to grow.
+    pub fn hold_versions(&self) -> Vec<String> {
+        self.state.holding.lock().unwrap().versions.clone()
+    }
+
+    pub fn refuse_hold(&self, refuse: bool) {
+        self.state.holding.lock().unwrap().refuse = refuse;
+    }
+
+    pub fn set_joining(&self, joining: sip::Joining) {
+        self.state.holding.lock().unwrap().joining = joining;
+    }
+
+    /// How many pairs of calls were brought together.
+    pub fn joined(&self) -> u32 {
+        self.state.holding.lock().unwrap().joined
+    }
+
     pub fn hold(&self, hold: bool) {
         self.order(sip::Order::Hold(hold));
     }
@@ -437,6 +481,26 @@ impl FakeBox {
     }
 
     /// A button on the router is pressed.
+    /// What the user says on the website of the pretend PhoneBlock.
+    pub fn decide_link(&self, yes: bool) {
+        self.state.phoneblock.lock().unwrap().decision = Some(yes);
+    }
+
+    /// The user takes the access back there.
+    pub fn unlink(&self) {
+        self.state.phoneblock.lock().unwrap().linked = false;
+    }
+
+    /// Starts of checksums PhoneBlock was asked for.
+    pub fn asked(&self) -> Vec<String> {
+        self.state.phoneblock.lock().unwrap().asked.clone()
+    }
+
+    /// Numbers that were reported there, with what they were about.
+    pub fn reports(&self) -> Vec<(String, Option<String>)> {
+        self.state.phoneblock.lock().unwrap().reports.clone()
+    }
+
     pub fn confirm(&self) {
         let mut confirmation = self.state.confirmation.lock().unwrap();
         confirmation.done = confirmation.token.is_some();

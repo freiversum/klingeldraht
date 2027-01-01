@@ -5,7 +5,9 @@ use gtk::{gio, glib};
 use klingeldraht_core::calls::Call;
 use klingeldraht_core::hosts::Host;
 use klingeldraht_core::service::Ringing;
+use klingeldraht_core::spam::Hit;
 
+use crate::spam;
 use crate::text::{fill, t};
 
 pub fn ringing_id(connection: u32) -> String {
@@ -22,8 +24,21 @@ fn who(call: &Ringing) -> String {
         .unwrap_or_else(|| t("Withheld number"))
 }
 
+fn calling(who: &str, hit: Option<&Hit>) -> String {
+    match hit {
+        Some(hit) => format!("{}: {who}", spam::title(hit)),
+        None => fill(&t("{} is calling"), who),
+    }
+}
+
 /// `known`: the phone book was read, so a missing name means something.
-fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notification {
+fn build(
+    title: &str,
+    icon: &str,
+    call: &Ringing,
+    known: bool,
+    hit: Option<&Hit>,
+) -> gio::Notification {
     let notification = gio::Notification::new(title);
     // Without a name, the number is already in the title.
     let mut body = Vec::new();
@@ -34,14 +49,20 @@ fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notificat
         .number
         .as_ref()
         .filter(|_| known && call.name.is_none());
-    if stranger.is_some() {
+    if let Some(hit) = hit {
+        body.push(spam::reports(hit));
+    } else if stranger.is_some() {
         body.push(t("Not in the phone book"));
     }
     if !call.line.is_empty() {
         body.push(fill(&t("on {}"), &call.line));
     }
     notification.set_body(Some(&body.join(" · ")));
-    notification.set_icon(&gio::ThemedIcon::new(icon));
+    notification.set_icon(&gio::ThemedIcon::new(if hit.is_some() {
+        "dialog-warning-symbolic"
+    } else {
+        icon
+    }));
     notification.set_default_action("app.show");
     if let Some(number) = &call.number {
         notification.add_button_with_target_value(
@@ -51,11 +72,13 @@ fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notificat
         );
     }
     if let Some(number) = stranger {
-        notification.add_button_with_target_value(
-            &t("Save…"),
-            "app.add-contact",
-            Some(&number.to_variant()),
-        );
+        if hit.is_none() {
+            notification.add_button_with_target_value(
+                &t("Save…"),
+                "app.add-contact",
+                Some(&number.to_variant()),
+            );
+        }
         notification.add_button_with_target_value(
             &t("Block…"),
             "app.block",
@@ -66,12 +89,19 @@ fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notificat
 }
 
 /// `urgent`: the app has switched on Do Not Disturb, but not against this.
-pub fn ringing(application: &adw::Application, call: &Ringing, known: bool, urgent: bool) {
+pub fn ringing(
+    application: &adw::Application,
+    call: &Ringing,
+    known: bool,
+    urgent: bool,
+    hit: Option<&Hit>,
+) {
     let notification = build(
-        &fill(&t("{} is calling"), &who(call)),
+        &calling(&who(call), hit),
         "call-incoming-symbolic",
         call,
         known,
+        hit,
     );
     notification.set_priority(if urgent {
         gio::NotificationPriority::Urgent
@@ -82,19 +112,29 @@ pub fn ringing(application: &adw::Application, call: &Ringing, known: bool, urge
 }
 
 /// A call that can be answered here. `busy`: somebody talks already.
-pub fn ringing_here(call: &crate::phone::Call, busy: bool) -> gio::Notification {
-    let notification = gio::Notification::new(&fill(&t("{} is calling"), &call.who()));
+/// `busy` is for during another call, and whether it has to end for this one.
+pub fn ringing_here(call: &crate::phone::Call, busy: Option<bool>) -> gio::Notification {
+    let notification = gio::Notification::new(&calling(&call.who(), call.hit.as_ref()));
     let mut body = Vec::new();
     if call.name.is_some() {
         body.extend(call.number.clone());
     }
-    if busy {
-        body.push(t("Answering ends the current call"));
+    body.extend(call.hit.as_ref().map(spam::reports));
+    if let Some(ends) = busy {
+        body.push(if ends {
+            t("Answering ends the current call")
+        } else {
+            t("Answering puts the current call on hold")
+        });
     } else if !call.called.is_empty() {
         body.push(fill(&t("on {}"), &call.called));
     }
     notification.set_body(Some(&body.join(" · ")));
-    notification.set_icon(&gio::ThemedIcon::new("call-incoming-symbolic"));
+    notification.set_icon(&gio::ThemedIcon::new(if call.hit.is_some() {
+        "dialog-warning-symbolic"
+    } else {
+        "call-incoming-symbolic"
+    }));
     notification.set_priority(gio::NotificationPriority::Urgent);
     notification.set_default_action("app.phone-show");
     let id = call.id.to_variant();
@@ -118,12 +158,13 @@ pub fn ended(application: &adw::Application, call: &Ringing) {
 }
 
 /// Unlike the one for ringing, this one stays.
-pub fn missed(application: &adw::Application, call: &Ringing, known: bool) {
+pub fn missed(application: &adw::Application, call: &Ringing, known: bool, hit: Option<&Hit>) {
     let notification = build(
         &fill(&t("Missed call from {}"), &who(call)),
         "call-missed-symbolic",
         call,
         known,
+        hit,
     );
     notification.set_default_action("app.show-calls");
     let now = glib::real_time();

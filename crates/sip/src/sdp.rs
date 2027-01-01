@@ -57,12 +57,13 @@ fn write(
     codecs: &[Codec],
     keys: Option<u8>,
     direction: &str,
+    version: u32,
 ) -> String {
     let kind = if address.is_ipv6() { "IP6" } else { "IP4" };
     let mut numbers: Vec<String> = codecs.iter().map(|c| c.payload().to_string()).collect();
     numbers.extend(keys.map(|k| k.to_string()));
     let mut text = format!(
-        "v=0\r\no=- 1 1 IN {kind} {address}\r\ns=-\r\nc=IN {kind} {address}\r\nt=0 0\r\nm=audio {} RTP/AVP {}\r\n",
+        "v=0\r\no=- 1 {version} IN {kind} {address}\r\ns=-\r\nc=IN {kind} {address}\r\nt=0 0\r\nm=audio {} RTP/AVP {}\r\n",
         local.port,
         numbers.join(" ")
     );
@@ -82,19 +83,36 @@ fn write(
     text
 }
 
-pub fn offer(address: IpAddr, local: &Local) -> String {
-    write(address, local, &local.codecs, Some(KEYS), "sendrecv")
+/// `version` counts what was said about one call, or changes would be
+/// overlooked. On `hold`, nothing of the other side is heard here.
+pub fn offer(address: IpAddr, local: &Local, version: u32, hold: bool) -> String {
+    let direction = if hold { "sendonly" } else { "sendrecv" };
+    write(
+        address,
+        local,
+        &local.codecs,
+        Some(KEYS),
+        direction,
+        version,
+    )
 }
 
 /// The answer to an offer that was read as `media`.
-pub fn answer(address: IpAddr, local: &Local, media: &Media) -> String {
+pub fn answer(address: IpAddr, local: &Local, media: &Media, version: u32) -> String {
     let direction = match (media.send, media.receive) {
         (true, true) => "sendrecv",
         (true, false) => "sendonly",
         (false, true) => "recvonly",
         (false, false) => "inactive",
     };
-    write(address, local, &[media.codec], media.keys, direction)
+    write(
+        address,
+        local,
+        &[media.codec],
+        media.keys,
+        direction,
+        version,
+    )
 }
 
 /// Reads an offer or an answer. `None` if there is nothing in common.
@@ -204,9 +222,9 @@ mod tests {
     #[test]
     fn the_answer_fits_the_offer() {
         let ip = "192.0.2.5".parse().unwrap();
-        let there = read(&offer(ip, &local()), &ALL[1..]).unwrap();
+        let there = read(&offer(ip, &local(), 1, false), &ALL[1..]).unwrap();
         assert_eq!(there.codec, Codec::Alaw);
-        let back = read(&answer(ip, &local(), &there), &ALL).unwrap();
+        let back = read(&answer(ip, &local(), &there, 1), &ALL).unwrap();
         assert_eq!(back, there);
     }
 
@@ -214,7 +232,7 @@ mod tests {
     fn on_hold() {
         let media = read(&OFFER.replace("a=sendrecv", "a=sendonly"), &ALL).unwrap();
         assert!(!media.send && media.receive);
-        assert!(answer("192.0.2.5".parse().unwrap(), &local(), &media).contains("a=recvonly"));
+        assert!(answer("192.0.2.5".parse().unwrap(), &local(), &media, 1).contains("a=recvonly"));
         let old = read(
             &OFFER.replace("c=IN IP4 192.0.2.1", "c=IN IP4 0.0.0.0"),
             &ALL,

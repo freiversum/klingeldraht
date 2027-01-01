@@ -10,7 +10,7 @@
 # JOIN=1 tests the report of a new device.
 # START=1 tests what is there before the router answers.
 # VPN=1 tests the way home, with a pretend NetworkManager, VPN=2 one that is there already.
-# PHONE=1 tests the computer as a phone. LOOK=1 with it: dark.
+# PHONE=1 tests the computer as a phone, PHONE=2 two calls at once. LOOK=1 with it: dark.
 # BOOKS=1 tests phone books, files, the archive and names from GNOME Contacts
 # (needs evolution-data-server).
 # LOOK=1 with it: dark and narrow.
@@ -22,6 +22,8 @@
 # computer. DARK=1 with it: dark and narrow.
 # NEWS=1 tests what is new on the overview, NEWS=2 how it goes away, and the
 # switches there. DARK=1 with it: dark.
+# SPAM=1 tests warnings of spam callers, with a pretend PhoneBlock, SPAM=2 those on this
+# computer as a phone. DARK=1 with it: dark and narrow.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -71,8 +73,14 @@ if [ -n "${DELETE:-}" ]; then
   [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; monitor=360x720; port=11041 offset=29; }
   [ "$DELETE" = 1 ] || { port=$((port + 1)) offset=$((offset + 1)); }
 fi
+if [ -n "${SPAM:-}" ]; then
+  port=11043 offset=31
+  [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; monitor=360x720; port=11044 offset=32; }
+  [ "$SPAM" = 1 ] || { port=$((port + 2)) offset=$((offset + 2)); }
+fi
 [ -z "${VPN:-}" ] || { port=11020 offset=8; [ "$VPN" = 1 ] || { port=11034 offset=22; }; }
-[ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }
+[ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022
+  [ "$PHONE" = 1 ] || { port=$((port + 26)) offset=$((offset + 26)); }; }
 [ -z "${BOOKS:-}" ] || { port=$((11023 + offset)) offset=$((11 + offset)); export KLINGELDRAHT_SAVE="$tmp"; }
 [ -z "${LINE:-}" ] || { port=$((11025 + offset)) offset=$((13 + offset)); export KLINGELDRAHT_SAVE="$tmp" KLINGELDRAHT_RECORD=300; }
 [ -z "${DEVICES:-}" ] || { port=11017 offset=5; export KLINGELDRAHT_DEVICES=1000; }
@@ -104,6 +112,7 @@ export KLINGELDRAHT_CAPI=$((15031 + offset)) KLINGELDRAHT_PRINTER=$((18700 + off
 mkdir -p "$tmp/bin"; printf '#!/bin/sh\necho "$@" >> "%s/pkexec"\n' "$tmp" > "$tmp/bin/pkexec"; chmod +x "$tmp/bin/pkexec"
 export PATH="$tmp/bin:$PATH"
 [ "$port" != 1 ] || export KLINGELDRAHT_CAPI=1
+export KLINGELDRAHT_PHONEBLOCK=http://127.0.0.1:$((49100 + offset))/phoneblock
 export KLINGELDRAHT_ROUTER=127.0.0.1:$((49100 + offset)):$port
 python3 -I "$here/drive.py" "$bin/klingeldraht" "$tmp/box" "$out"
 INNER

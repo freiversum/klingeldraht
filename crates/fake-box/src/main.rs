@@ -23,7 +23,7 @@ async fn main() -> std::io::Result<()> {
     );
     println!("Log in as jonas with {PASSWORD}");
     println!(
-        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" to hang up at the other end, \"missed\" and a number for a call nobody heard, \"forget\" to delete the list of calls, \"pause\" and \"resume\" for a router that does not answer, \"offline\", \"online\" and \"traffic\" for the internet, an empty line to hang up. \"quit\" or Ctrl+D ends."
+        "Enter a number to let it ring, \"take\" or \"machine\" to answer, \"fax\" for a new fax, \"join\" for a new device, \"pick up\" and \"answer\" for a number that was dialled, \"confirm\" for the button on the router, \"end talk\" and \"end last\" to hang up at the other end, \"missed\" and a number for a call nobody heard, \"forget\" to delete the list of calls, \"pause\" and \"resume\" for a router that does not answer, \"offline\", \"online\" and \"traffic\" for the internet, \"link\", \"no link\" and \"unlink\" for PhoneBlock, an empty line to hang up. \"quit\" or Ctrl+D ends."
     );
     let mut lines = BufReader::new(stdin()).lines();
     while let Some(line) = lines.next_line().await? {
@@ -47,6 +47,35 @@ async fn main() -> std::io::Result<()> {
             }
             "confirm" => {
                 fake.confirm();
+                0
+            }
+            "link" | "no link" => {
+                fake.decide_link(line.trim() == "link");
+                0
+            }
+            "unlink" => {
+                fake.unlink();
+                0
+            }
+            // What PhoneBlock knows by now.
+            "told" => {
+                println!("told {:?} {:?}", fake.asked(), fake.reports());
+                0
+            }
+            "holds" => {
+                println!("holds {} {}", fake.held(), fake.joined());
+                0
+            }
+            "end last" => {
+                fake.end_last();
+                0
+            }
+            "no join" | "join works" => {
+                fake.set_joining(if line.trim() == "no join" {
+                    fake_box::sip::Joining::Refused
+                } else {
+                    fake_box::sip::Joining::Works
+                });
                 0
             }
             "end talk" => {

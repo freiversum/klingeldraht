@@ -704,6 +704,7 @@ dependencies = [
  "rcgen",
  "roxmltree",
  "rustls",
+ "serde_json",
  "tokio",
 ]
 
@@ -1674,6 +1675,7 @@ dependencies = [
 name = "klingeldraht-core"
 version = "0.0.2"
 dependencies = [
+ "aws-lc-rs",
  "chrono",
  "fake-box",
  "getrandom 0.4.4",

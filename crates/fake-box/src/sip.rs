@@ -79,10 +79,37 @@ pub(crate) enum Order {
     Stop,
     /// The number that was dialled picks up.
     Answer,
+    /// Only whoever came last hangs up.
+    StopLast,
     /// Puts the call on hold, or takes it back.
     Hold(bool),
     /// Forgets who is logged in, as after a restart.
     Restart,
+}
+
+/// What the router makes of a request to bring two calls together.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Joining {
+    #[default]
+    Works,
+    /// It says no, but does it.
+    Odd,
+    Refused,
+    /// Says that it worked and leaves hanging up to the phone.
+    Lazy,
+}
+
+/// Calls on hold, and how the router behaves about them.
+#[derive(Debug, Default)]
+pub(crate) struct Holding {
+    /// The ids of the calls.
+    pub held: Vec<String>,
+    /// The versions of what the phone said about its sound.
+    pub versions: Vec<String>,
+    pub refuse: bool,
+    pub joining: Joining,
+    /// The pairs that were brought together.
+    pub joined: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +131,8 @@ struct Call {
     sequence: u32,
     /// The INVITE of this call.
     invite: Message,
+    /// The last number of a request from the phone.
+    theirs: u32,
     /// What the call monitor calls it.
     connection: u32,
     echo: Option<tokio::task::JoinHandle<()>>,
@@ -250,7 +279,7 @@ impl Exchange {
                         .add("Contact", self.contact())
                         .with_body(
                             "application/sdp",
-                            sdp::offer(Ipv4Addr::LOCALHOST.into(), &local),
+                            sdp::offer(Ipv4Addr::LOCALHOST.into(), &local, 1, false),
                         );
                     self.send(&invite, address).await;
                     self.calls.push(Call {
@@ -263,6 +292,7 @@ impl Exchange {
                         target: contact,
                         sequence: 11,
                         invite,
+                        theirs: 0,
                         connection: self.state.connection.load(Relaxed),
                         echo: Some(tokio::spawn(echo(socket, self.state.clone()))),
                         port,
@@ -290,6 +320,13 @@ impl Exchange {
                 }
                 self.calls = kept;
             }
+            Order::StopLast => {
+                if let Some(at) = self.calls.iter().rposition(|c| c.stage == Stage::Talking) {
+                    let mut call = self.calls.remove(at);
+                    self.within(&mut call, "BYE", None).await;
+                    self.over(&call);
+                }
+            }
             Order::Answer => {
                 let (contact, state) = (self.contact(), self.state.clone());
                 let mut answered = None;
@@ -306,7 +343,7 @@ impl Exchange {
                             .add("Contact", contact.clone())
                             .with_body(
                                 "application/sdp",
-                                sdp::answer(Ipv4Addr::LOCALHOST.into(), &local, &media),
+                                sdp::answer(Ipv4Addr::LOCALHOST.into(), &local, &media, 1),
                             );
                         answered = Some((ok, call.address));
                     }
@@ -324,7 +361,7 @@ impl Exchange {
                         port: call.port,
                         codecs: CODECS.into(),
                     };
-                    let mut offer = sdp::offer(Ipv4Addr::LOCALHOST.into(), &local);
+                    let mut offer = sdp::offer(Ipv4Addr::LOCALHOST.into(), &local, 1, false);
                     if hold {
                         offer = offer.replace("a=sendrecv", "a=sendonly");
                     }
@@ -336,8 +373,15 @@ impl Exchange {
     }
 
     fn over(&self, call: &Call) {
+        let mut holding = self.state.holding.lock().unwrap();
+        holding.held.retain(|id| *id != call.call_id);
+        drop(holding);
         if !call.outgoing {
-            self.state.busy.store(false, Relaxed);
+            let others = self
+                .calls
+                .iter()
+                .any(|c| !c.outgoing && c.stage == Stage::Talking);
+            self.state.busy.store(others, Relaxed);
         }
         let line = format!("{};5;", call.connection);
         monitor_line(&self.state, "DISCONNECT", &line);
@@ -443,6 +487,16 @@ impl Exchange {
                 *self.state.logged_in.lock().unwrap() = self.logins.len();
                 self.send(&ok, from).await;
             }
+            ("INVITE", Some(at))
+                if self.calls[at].stage == Stage::Talking
+                    && message
+                        .sequence()
+                        .is_some_and(|(n, _)| n > self.calls[at].theirs) =>
+            {
+                self.calls[at].theirs = message.sequence().map_or(0, |(n, _)| n);
+                self.phone_holds(at, &message, from).await;
+            }
+            ("REFER", Some(at)) => self.join(at, &message, from).await,
             // Sent again, the answer is under way.
             ("INVITE", Some(_)) if !message.all("Authorization").any(|_| true) => {}
             ("INVITE", None) => self.dialled(message, from).await,
@@ -466,6 +520,96 @@ impl Exchange {
                     .await;
             }
             _ => {}
+        }
+    }
+
+    /// The phone puts a call on hold, or takes it back.
+    async fn phone_holds(&mut self, at: usize, message: &Message, from: SocketAddr) {
+        let answer = self.answer_to_hold(at, message);
+        self.send(&answer, from).await;
+    }
+
+    fn answer_to_hold(&self, at: usize, message: &Message) -> Message {
+        let call = &self.calls[at];
+        let media = sdp::read(&message.body, &CODECS);
+        let mut holding = self.state.holding.lock().unwrap();
+        let version = message
+            .body
+            .lines()
+            .find_map(|l| l.strip_prefix("o=- 1 ")?.split(' ').next());
+        holding.versions.extend(version.map(Into::into));
+        match media.filter(|_| !holding.refuse) {
+            Some(media) => {
+                holding.held.retain(|id| *id != call.call_id);
+                if !media.send {
+                    holding.held.push(call.call_id.clone());
+                }
+                let local = Local {
+                    port: call.port,
+                    codecs: CODECS.into(),
+                };
+                let mut ok = Message::answer(message, 200, "OK");
+                ok.add("Contact", self.contact()).with_body(
+                    "application/sdp",
+                    sdp::answer(Ipv4Addr::LOCALHOST.into(), &local, &media, 2),
+                );
+                ok
+            }
+            None => Message::answer(message, 488, "Not Acceptable Here"),
+        }
+    }
+
+    async fn join(&mut self, at: usize, message: &Message, from: SocketAddr) {
+        // `<sip:…?Replaces=id%3Bto-tag%3D…%3Bfrom-tag%3D…>`
+        let replaces = message
+            .get("Refer-To")
+            .and_then(|r| r.split_once("?Replaces="))
+            .map(|(_, r)| {
+                r.replace("%3B", ";")
+                    .replace("%3D", "=")
+                    .replace("%40", "@")
+            })
+            .unwrap_or_default();
+        let replaces = replaces.trim_end_matches('>');
+        let tag = |v| message::parameter(v, "tag").map(ToOwned::to_owned);
+        let other = self.calls.iter().position(|c| {
+            replaces.split(';').next() == Some(&c.call_id)
+                && message::parameter(replaces, "to-tag").map(Into::into) == tag(&c.here)
+                && message::parameter(replaces, "from-tag").map(Into::into) == tag(&c.there)
+        });
+        let joining = self.state.holding.lock().unwrap().joining;
+        let other = other.filter(|o| *o != at && joining != Joining::Refused);
+        let Some(other) = other else {
+            let no = Message::answer(message, 603, "Decline");
+            return self.send(&no, from).await;
+        };
+        self.state.holding.lock().unwrap().joined += 1;
+        let answer = if joining == Joining::Odd {
+            Message::answer(message, 501, "Not Implemented")
+        } else {
+            Message::answer(message, 202, "Accepted")
+        };
+        self.send(&answer, from).await;
+        if joining != Joining::Odd {
+            let call = &mut self.calls[at];
+            call.sequence += 1;
+            let mut news = Message::request("NOTIFY", &call.target);
+            news.add("Via", "placeholder")
+                .add("From", call.here.clone())
+                .add("To", call.there.clone())
+                .add("Call-ID", call.call_id.clone())
+                .add("CSeq", format!("{} NOTIFY", call.sequence))
+                .add("Event", "refer")
+                .with_body("message/sipfrag", "SIP/2.0 200 OK\r\n".into());
+            news.set("Via", self.via());
+            self.send(&news, from).await;
+        }
+        if joining != Joining::Lazy {
+            for at in [at.max(other), at.min(other)] {
+                let mut call = self.calls.remove(at);
+                self.within(&mut call, "BYE", None).await;
+                self.over(&call);
+            }
         }
     }
 
@@ -553,6 +697,7 @@ impl Exchange {
             there: invite.get("From").unwrap_or_default().to_owned(),
             target: message::uri(invite.get("Contact").unwrap_or_default()).to_owned(),
             sequence: 0,
+            theirs: invite.sequence().map_or(0, |(n, _)| n),
             invite,
             connection: 2,
             echo: Some(tokio::spawn(echo(socket, self.state.clone()))),
