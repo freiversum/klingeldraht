@@ -1034,6 +1034,15 @@ def field(name):
     return node(name, "text", "entry").get_editable_text_iface()
 
 
+def banners(on=None):
+    """The setting of the desktop, in the session of the test."""
+    # A process of its own, or it would only see what it has read before.
+    place = ["org.gnome.desktop.notifications", "show-banners"]
+    if on is not None:
+        subprocess.run(["gsettings", "set", *place, str(on).lower()], check=True)
+    return subprocess.run(["gsettings", "get", *place], check=True, capture_output=True, text=True).stdout.strip() == "true"
+
+
 def calling():
     """Calls out of the app, hanging up, and calls that others take."""
     go("Anrufe")
@@ -1063,6 +1072,7 @@ def calling():
     see("Klingeldraht wählt Nummern auf Webseiten")
     see("Wenn du aus der App anrufst")
     switch("Musik anhalten")
+    switch("Nicht stören")
     shot("40-preferences-phone")
     close("Wenn du aus der App anrufst")
 
@@ -1094,7 +1104,10 @@ def calling():
     fake.write("answer\n")
     gone("Wählt …")
     see("00:01")
+    until(lambda: not banners(), "still disturbs")
+    before = len(notes())
     fake.write("03023125014\ntake\n")
+    note("AddNotification", '"priority": "urgent"', before)
     see("Laufende Gespräche")
     shot("45-talks")
     go("Übersicht")
@@ -1106,6 +1119,21 @@ def calling():
     gone("Laufendes Gespräch")
     until(lambda: open(log).read() == "one Paused\none Playing\n", f"music: {open(log).read()}")
     ok("pauses the music, but only what was playing")
+    until(banners, "no notifications after the call")
+    ok("no notifications during the call")
+    # Somebody wants to see them nevertheless, and then no longer.
+    fake.write("03023125014\ntake\n")
+    until(lambda: not banners(), "still disturbs")
+    banners(True)
+    time.sleep(0.3)
+    banners(False)
+    time.sleep(0.3)
+    fake.write("end\n\n")
+    gone("Laufendes Gespräch")
+    time.sleep(0.5)
+    until(lambda: not banners(), "changed what the user wanted")
+    banners(True)
+    ok("leaves the choice to the user")
     for player in players:
         player.kill()
 

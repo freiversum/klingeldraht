@@ -42,7 +42,8 @@ cleanup() {
 trap cleanup EXIT
 export XDG_RUNTIME_DIR="$rt" GDK_DEBUG=no-portals ADW_DISABLE_PORTAL=1 GIO_USE_VFS=local
 export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache"
-export GSETTINGS_BACKEND=memory LANGUAGE=de LANG=de_DE.UTF-8
+# The settings of the desktop lie in a file of their own.
+export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=keyfile LANGUAGE=de LANG=de_DE.UTF-8
 monitor=1000x1000 port=11012 offset=0
 if [ -n "${LOOK:-}" ]; then
   export ADW_DEBUG_COLOR_SCHEME=prefer-dark; monitor=360x720 port=1 offset=1

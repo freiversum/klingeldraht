@@ -9,6 +9,7 @@ use gtk::gio;
 use crate::app::{App, Stored};
 use crate::dial::PhoneRow;
 use crate::phone_setup;
+use crate::quiet;
 use crate::rows;
 use crate::settings::{self, Fax, Notify};
 use crate::text::{self, fill, nt, t};
@@ -84,6 +85,9 @@ impl Preferences {
         phone.save_changes(app);
         calls.add(&phone.row);
         calls.add(&music_row(app));
+        if let Some(row) = quiet_row(app) {
+            calls.add(&row);
+        }
         if let Some(row) = links_row(app) {
             calls.add(&row);
         }
@@ -412,7 +416,7 @@ fn music_row(app: &Rc<App>) -> adw::SwitchRow {
         let app = app.clone();
         move |row| {
             saved(&app, settings::set_pause_music(row.is_active()));
-            app.follow_music();
+            app.follow_calls();
         }
     });
     row
@@ -451,4 +455,26 @@ pub fn background_row(app: &Rc<App>) -> adw::SwitchRow {
         }
     });
     row
+}
+
+/// `None` on other desktops than GNOME.
+fn quiet_row(app: &Rc<App>) -> Option<adw::SwitchRow> {
+    if !quiet::is_possible() {
+        return None;
+    }
+    let row = adw::SwitchRow::builder()
+        .title(t("Do Not Disturb"))
+        .subtitle(t(
+            "No notifications while somebody is on the phone, except for more calls",
+        ))
+        .active(settings::quiet())
+        .build();
+    row.connect_active_notify({
+        let app = app.clone();
+        move |row| {
+            saved(&app, settings::set_quiet(row.is_active()));
+            app.follow_calls();
+        }
+    });
+    Some(row)
 }

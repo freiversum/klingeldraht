@@ -667,7 +667,7 @@ fn changed(app: &Rc<App>) {
             }
         }
     }
-    app.follow_music();
+    app.follow_calls();
 }
 
 #[cfg(test)]

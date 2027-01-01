@@ -224,6 +224,24 @@ pub fn set_pause_music(on: bool) -> Result<(), String> {
     set_phone("pause-music", on)
 }
 
+/// Whether GNOME only shows urgent notifications during that time.
+pub fn quiet() -> bool {
+    phone("do-not-disturb")
+}
+
+pub fn set_quiet(on: bool) -> Result<(), String> {
+    set_phone("do-not-disturb", on)
+}
+
+/// The app has switched it on and not off again so far.
+pub fn quiet_by_us() -> bool {
+    phone("do-not-disturb-now")
+}
+
+pub fn set_quiet_by_us(on: bool) -> Result<(), String> {
+    set_phone("do-not-disturb-now", on)
+}
+
 /// All of these are off at first.
 fn phone(key: &str) -> bool {
     let settings = glib::KeyFile::new();

@@ -42,6 +42,7 @@ use crate::fax_send::{self, Draft, News, Order, Preset};
 use crate::music::Music;
 use crate::phone::{self, Phone};
 use crate::preferences::Preferences;
+use crate::quiet::Quiet;
 use crate::shell::{self, Shell};
 use crate::shortcuts;
 use crate::text::{self, fill, t};
@@ -289,6 +290,7 @@ pub struct App {
     missed: RefCell<Missed>,
     news: RefCell<news::News>,
     music: Rc<Music>,
+    pub quiet: Rc<Quiet>,
     dial_turn: Cell<u32>,
     sending: RefCell<Option<Sending>>,
     /// While they are open.
@@ -353,6 +355,7 @@ impl App {
                 faxes::now(),
             )),
             music: Rc::default(),
+            quiet: Rc::default(),
             dial_turn: Cell::default(),
             sending: RefCell::default(),
             preferences: RefCell::default(),
@@ -383,6 +386,7 @@ impl App {
             shot(&self.application);
             press_row(&self.application);
         }
+        self.quiet.recover();
         self.follow_suspend();
         self.follow_updates();
         vpn::follow(self);
@@ -1861,7 +1865,7 @@ impl App {
                         return;
                     }
                     if settings::notify().calls {
-                        notify::ringing(&self.application, &call, known);
+                        notify::ringing(&self.application, &call, known, self.quiet.is_ours());
                     }
                 }
                 Notice::Ended(call) => {
@@ -2789,7 +2793,7 @@ impl App {
         if dialing && self.state.borrow().dialing.is_none() {
             self.picked_up();
         }
-        self.follow_music();
+        self.follow_calls();
         self.refresh_talks();
     }
 
@@ -2799,12 +2803,17 @@ impl App {
         }
     }
 
-    pub fn follow_music(&self) {
+    pub fn follow_calls(&self) {
         let talks = !self.state.borrow().talks.is_empty() || self.phone.is_talking();
         if talks && settings::pause_music() {
             self.music.pause();
         } else {
             self.music.resume();
+        }
+        if talks && settings::quiet() {
+            self.quiet.start();
+        } else {
+            self.quiet.end();
         }
     }
 
@@ -2951,6 +2960,7 @@ impl App {
         self.unclear.set(false);
         self.ringing.borrow_mut().clear();
         self.music.resume();
+        self.quiet.end();
         self.mesh_at.set(None);
         self.clear_state(String::new());
         vpn::forget(self);

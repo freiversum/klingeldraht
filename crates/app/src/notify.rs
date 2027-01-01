@@ -65,14 +65,19 @@ fn build(title: &str, icon: &str, call: &Ringing, known: bool) -> gio::Notificat
     notification
 }
 
-pub fn ringing(application: &adw::Application, call: &Ringing, known: bool) {
+/// `urgent`: the app has switched on Do Not Disturb, but not against this.
+pub fn ringing(application: &adw::Application, call: &Ringing, known: bool, urgent: bool) {
     let notification = build(
         &fill(&t("{} is calling"), &who(call)),
         "call-incoming-symbolic",
         call,
         known,
     );
-    notification.set_priority(gio::NotificationPriority::High);
+    notification.set_priority(if urgent {
+        gio::NotificationPriority::Urgent
+    } else {
+        gio::NotificationPriority::High
+    });
     application.send_notification(Some(&ringing_id(call.connection)), &notification);
 }
 

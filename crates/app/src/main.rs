@@ -27,6 +27,7 @@ mod phone_setup;
 mod phone_window;
 mod preferences;
 mod printer;
+mod quiet;
 mod rows;
 mod settings;
 mod setup;
@@ -102,6 +103,7 @@ fn main() -> glib::ExitCode {
     });
     let code = application.run();
     app.phone.stop();
+    app.quiet.end();
     match app.successor() {
         Some(command) => replace(command),
         None => code,
