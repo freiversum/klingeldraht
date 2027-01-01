@@ -6,7 +6,7 @@
 # FAX=1 tests faxes: receiving, sending and the printer.
 # CONFIG=1 tests the settings of the router.
 # DEVICES=1 tests the page of a device and the report of new ones.
-# ACTIONS=1 tests blocking, deleting, dialing and searching.
+# ACTIONS=1 tests blocking, deleting and searching, CALLING=1 dialing and current calls.
 # VPN=1 tests the way home, with a pretend NetworkManager.
 # PHONE=1 tests the computer as a phone. LOOK=1 with it: dark.
 # BOOKS=1 tests phone books, files, the archive and names from GNOME Contacts
@@ -43,6 +43,7 @@ fi
 [ -z "${CONFIG:-}" ] || { port=11016 offset=4; }
 [ -z "${SHOTS:-}" ] || { port=11019 offset=7; export LANGUAGE=en LANG=en_US.UTF-8; }
 [ -z "${ACTIONS:-}" ] || { port=11018 offset=6; }
+[ -z "${CALLING:-}" ] || { port=11027 offset=15; }
 [ -z "${VPN:-}" ] || { port=11020 offset=8; }
 [ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }
 [ -z "${BOOKS:-}" ] || { port=$((11023 + offset)) offset=$((11 + offset)); export KLINGELDRAHT_SAVE="$tmp"; }

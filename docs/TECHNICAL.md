@@ -40,7 +40,8 @@ Texts are English in the source, German in `po/de.po`. After a change run
 ```bash
 build-aux/ui-test/run.sh           # setup and all pages
 LOOK=1 build-aux/ui-test/run.sh    # narrow, dark, without the call monitor
-ACTIONS=1 build-aux/ui-test/run.sh # block, delete, dial, current calls, search
+ACTIONS=1 build-aux/ui-test/run.sh # block, delete, search
+CALLING=1 build-aux/ui-test/run.sh # dial, hang up, current calls, phone links
 FAX=1 build-aux/ui-test/run.sh     # receive, send and print faxes
 CONFIG=1 build-aux/ui-test/run.sh  # settings, with and without full rights
 DEVICES=1 build-aux/ui-test/run.sh # mesh, device page, parental controls, new devices

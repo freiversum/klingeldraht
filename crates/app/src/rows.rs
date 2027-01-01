@@ -78,6 +78,15 @@ pub fn add_keys(menu: &gio::Menu) {
     walk(menu, &mut Vec::new());
 }
 
+/// The buttons of a dialog that does one thing, with access keys that differ.
+pub fn cancel_and(label: &str) -> (gtk::Button, gtk::Button) {
+    let mut taken = Vec::new();
+    let cancel = gtk::Button::with_mnemonic(&text::with_key(&t("Cancel"), &mut taken));
+    let action = gtk::Button::with_mnemonic(&text::with_key(label, &mut taken));
+    action.add_css_class("suggested-action");
+    (cancel, action)
+}
+
 pub fn search_button() -> gtk::ToggleButton {
     gtk::ToggleButton::builder()
         .icon_name("system-search-symbolic")

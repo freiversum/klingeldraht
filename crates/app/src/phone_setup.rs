@@ -14,6 +14,7 @@ use klingeldraht_voice::{Check, Device, Playing, Tone};
 use crate::app::App;
 use crate::phone;
 use crate::phone_window::device_row;
+use crate::rows;
 use crate::settings::{self, Computer};
 use crate::text::{self, fill, t};
 use crate::vpn::{hero, page};
@@ -254,10 +255,7 @@ fn header(start: Option<&gtk::Button>, end: Option<&gtk::Button>) -> adw::Header
 
 impl Setup {
     fn open(app: &Rc<App>) {
-        let next = gtk::Button::builder()
-            .label(t("Continue"))
-            .css_classes(["suggested-action"])
-            .build();
+        let (_, next) = rows::cancel_and(&t("Continue"));
         let navigation = adw::NavigationView::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));
@@ -294,7 +292,7 @@ impl Setup {
     }
 
     fn cancel(&self) -> gtk::Button {
-        let cancel = gtk::Button::with_label(&t("Cancel"));
+        let (cancel, _) = rows::cancel_and("");
         let dialog = self.dialog.downgrade();
         cancel.connect_clicked(move |_| {
             if let Some(dialog) = dialog.upgrade() {
@@ -660,10 +658,7 @@ impl Setup {
         group.add(&test);
         content.add(&group);
 
-        let done = gtk::Button::builder()
-            .label(t("Done"))
-            .css_classes(["suggested-action"])
-            .build();
+        let (_, done) = rows::cancel_and(&t("Done"));
         done.connect_clicked({
             let dialog = self.dialog.downgrade();
             move |_| {

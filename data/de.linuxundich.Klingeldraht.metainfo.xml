@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>de.linuxundich.Klingeldraht</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Klingeldraht</name>
+  <summary>See who is calling your FRITZ!Box</summary>
+  <summary xml:lang="de">Sehen, wer auf der Fritzbox anruft</summary>
+  <developer id="de.linuxundich">
+    <name>Christoph Langner</name>
+  </developer>
+  <description>
+    <p>Klingeldraht brings the telephone and the home network of a FRITZ!Box to the GNOME desktop. It creates an access of its own on the router and does not save your password.</p>
+    <p xml:lang="de">Klingeldraht holt Telefon und Heimnetz der Fritzbox auf den GNOME-Desktop. Es legt auf der Box einen eigenen Zugang an und speichert dein Kennwort nicht.</p>
+    <ul>
+      <li>Notifications for calls with the name of the caller, also without a window</li>
+      <li xml:lang="de">Meldet Anrufe mit Namen, auch ohne Fenster</li>
+      <li>List of calls, answering machine, phone books and fax</li>
+      <li xml:lang="de">Anrufliste, Anrufbeantworter, Telefonbücher und Fax</li>
+      <li>Make calls on the computer, with a headset or speakers</li>
+      <li xml:lang="de">Am Rechner telefonieren, mit Headset oder Lautsprecher</li>
+      <li>Devices, Wi-Fi for guests, data usage and outages</li>
+      <li xml:lang="de">Geräte, WLAN für Gäste, Datenverbrauch und Ausfälle</li>
+    </ul>
+    <p>This is an unofficial program, not connected to the maker of the router.</p>
+    <p xml:lang="de">Das ist ein inoffizielles Programm ohne Verbindung zum Hersteller der Box.</p>
+  </description>
+  <launchable type="desktop-id">de.linuxundich.Klingeldraht.desktop</launchable>
+  <url type="homepage">https://github.com/freiversum/klingeldraht</url>
+  <url type="bugtracker">https://github.com/freiversum/klingeldraht/issues</url>
+  <url type="vcs-browser">https://github.com/freiversum/klingeldraht</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/freiversum/klingeldraht/main/docs/screenshots/overview.png</image>
+      <caption>The latest calls</caption>
+      <caption xml:lang="de">Die letzten Anrufe</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/freiversum/klingeldraht/main/docs/screenshots/mesh.png</image>
+      <caption>Devices by router and repeater</caption>
+      <caption xml:lang="de">Geräte nach Box und Repeater</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/freiversum/klingeldraht/main/docs/screenshots/internet.png</image>
+      <caption>Internet connection with data rates</caption>
+      <caption xml:lang="de">Internetverbindung mit Datenraten</caption>
+    </screenshot>
+  </screenshots>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </recommends>
+  <content_rating type="oars-1.1"/>
+</component>

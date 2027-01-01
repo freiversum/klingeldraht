@@ -386,7 +386,7 @@ impl Setup {
         this.stack
             .add_named(&this.unreachable(), Some("unreachable"));
 
-        let cancel = gtk::Button::with_label(&t("Cancel"));
+        let (cancel, _) = rows::cancel_and("");
         cancel.connect_clicked({
             let dialog = this.dialog.downgrade();
             move |_| {
@@ -661,10 +661,7 @@ impl Setup {
         group.add(&delete);
         content.add(&group);
 
-        let save = gtk::Button::builder()
-            .label(t("Set Up"))
-            .css_classes(["suggested-action"])
-            .build();
+        let (_, save) = rows::cancel_and(&t("Set Up"));
         title
             .bind_property("text", &save, "sensitive")
             .transform_to(|_, text: &str| Some(!text.trim().is_empty()))

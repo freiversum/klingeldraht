@@ -147,12 +147,8 @@ pub fn open(app: &Rc<App>, draft: Draft, preset: Option<Preset>) {
     };
     let saved = settings::fax();
 
-    let cancel = gtk::Button::with_label(&t("Cancel"));
-    let send = gtk::Button::builder()
-        .label(t("Send"))
-        .css_classes(["suggested-action"])
-        .sensitive(false)
-        .build();
+    let (cancel, send) = rows::cancel_and(&t("Send"));
+    send.set_sensitive(false);
     let header = adw::HeaderBar::builder()
         .show_start_title_buttons(false)
         .show_end_title_buttons(false)

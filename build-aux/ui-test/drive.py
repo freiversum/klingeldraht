@@ -539,6 +539,19 @@ def is_on(name):
     return found[-1].get_state_set().contains(Atspi.StateType.CHECKED)
 
 
+def shortcuts():
+    node("Hauptmenü", "toggle button").get_action_iface().do_action(0)
+    see("Tastenkürzel")
+    found = [n for _, n in texts()]
+    assert "Beenden" not in found and not any("_" in n for n in found), found
+    key(0xFF1B)
+    action("shortcuts")
+    see("Fenster schließen")
+    shot("13-shortcuts")
+    key(0xFF1B)
+    time.sleep(0.5)
+
+
 def open_row(title):
     """Presses a row in a list."""
     see(title)
@@ -1306,8 +1319,9 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "VPN", "PHONE", "BOOKS", "LINE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "VPN", "PHONE", "BOOKS", "LINE"))):
     pages()
+    shortcuts()
     action("quit")
     app.wait(5)
     sys.exit()
@@ -1328,6 +1342,17 @@ if os.environ.get("LINE"):
     sys.exit()
 if os.environ.get("VPN"):
     vpn()
+    action("quit")
+    app.wait(5)
+    sys.exit()
+if os.environ.get("CALLING"):
+    action("dial", GLib.Variant("(ss)", ("03023125014", "Praxis Dr. Lindner")))
+    see("„Mobilteil 1“ klingelt. Nimmst du ab, wählt die Box 03023125014.")
+    shot("11-dial")
+    key(0xFF0D)
+    see("Nimm das Telefon ab")
+    ok("Return calls")
+    calling()
     action("quit")
     app.wait(5)
     sys.exit()
@@ -1354,13 +1379,7 @@ if os.environ.get("ACTIONS"):
     press("Löschen")
     go("Anrufbeantworter")
     gone("Jonas Albrecht")
-    action("dial", GLib.Variant("(ss)", ("03023125014", "Praxis Dr. Lindner")))
-    see("„Mobilteil 1“ klingelt. Nimmst du ab, wählt die Box 03023125014.")
-    shot("11-dial")
-    key(0xFF0D)
-    see("Nimm das Telefon ab")
-    ok("Return calls")
-    calling()
+    go("Anrufe")
     action("search")
     time.sleep(0.5)
     for letter in "vogt":
@@ -1375,15 +1394,6 @@ if os.environ.get("ACTIONS"):
     see("Eingehend · 01713920021 · 4 Min.")
     go("Übersicht")
     see("Wartet auf Anrufe")
-    node("Hauptmenü", "toggle button").get_action_iface().do_action(0)
-    see("Tastenkürzel")
-    found = [n for _, n in texts()]
-    assert "Beenden" not in found and not any("_" in n for n in found), found
-    key(0xFF1B)
-    action("shortcuts")
-    see("Fenster schließen")
-    shot("13-shortcuts")
-    key(0xFF1B)
 
     action("quit")
     app.wait(5)

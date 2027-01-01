@@ -57,6 +57,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - `klingeldrahtctl` to check a real router, and a pretend router for tests
 - Dialog with the keyboard shortcuts (Ctrl+?), and access keys in menus, questions and
   forms
+- AppStream metadata, so software centers can show the app
 - Pages without content say why, and offer what can be done about it
 
 ### Changed

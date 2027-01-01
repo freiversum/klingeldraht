@@ -684,13 +684,7 @@ pub struct Form {
 
 impl Form {
     pub fn new(title: &str, save: &str, groups: &[&adw::PreferencesGroup]) -> Rc<Self> {
-        let mut taken = Vec::new();
-        let cancel = gtk::Button::with_mnemonic(&text::with_key(&t("Cancel"), &mut taken));
-        let save = gtk::Button::builder()
-            .label(text::with_key(save, &mut taken))
-            .use_underline(true)
-            .css_classes(["suggested-action"])
-            .build();
+        let (cancel, save) = rows::cancel_and(save);
         let header = adw::HeaderBar::builder()
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
