@@ -100,14 +100,29 @@ impl Missed {
         Ok(untold)
     }
 
-    /// How many the user has not seen in the list yet.
-    pub fn count(&self, calls: &[Call]) -> usize {
-        self.marks.as_ref().map_or(0, |marks| {
-            calls
-                .iter()
-                .filter(|c| is_missed(c) && mark(c) > marks.looked)
-                .count()
-        })
+    /// Those the user has not seen in the list yet, without the ones from
+    /// people they have talked to since.
+    pub fn fresh<'a>(&self, calls: &'a [Call], region: &Region) -> Vec<&'a Call> {
+        let Some(marks) = &self.marks else {
+            return Vec::new();
+        };
+        let number = |c: &Call| {
+            let number = c.number.as_ref()?;
+            Some(region.normalize(number).unwrap_or_else(|| number.clone()))
+        };
+        let settled = |missed: &Call| {
+            let who = number(missed);
+            who.is_some()
+                && calls
+                    .iter()
+                    .filter(|c| mark(c) > mark(missed))
+                    .filter(|c| c.medium == Medium::Voice && c.kind != Kind::Rejected)
+                    .any(|c| !is_missed(c) && number(c) == who)
+        };
+        calls
+            .iter()
+            .filter(|c| is_missed(c) && mark(c) > marks.looked && !settled(c))
+            .collect()
     }
 
     /// The user looks at the list. Tells whether that changed something.
@@ -155,7 +170,7 @@ mod tests {
         let mut calls = vec![call(1, 1, Kind::Missed, "030")];
         let mut missed = Missed::open(&folder);
         assert!(missed.untold(&calls, &region).unwrap().is_empty(), "first");
-        assert_eq!(missed.count(&calls), 0);
+        assert_eq!(missed.fresh(&calls, &region).len(), 0);
 
         // The same minute, and one that was taken.
         calls.insert(0, call(2, 1, Kind::Missed, "040"));
@@ -165,17 +180,21 @@ mod tests {
         let ids = |c: Vec<&Call>| c.iter().map(|c| c.id).collect::<Vec<_>>();
         assert_eq!(ids(missed.untold(&calls, &region).unwrap()), [2]);
         assert!(missed.untold(&calls, &region).unwrap().is_empty());
-        assert_eq!(missed.count(&calls), 1);
+        assert_eq!(missed.fresh(&calls, &region).len(), 1);
         assert!(missed.look(&calls).unwrap());
         assert!(!missed.look(&calls).unwrap());
-        assert_eq!(missed.count(&calls), 0);
+        assert_eq!(missed.fresh(&calls, &region).len(), 0);
 
         // Reported by the call monitor, one of the two.
         missed.reported(None);
         calls.insert(0, call(4, 3, Kind::Missed, ""));
         calls.insert(0, call(5, 3, Kind::Missed, "060"));
         assert_eq!(ids(missed.untold(&calls, &region).unwrap()), [5]);
-        assert_eq!(missed.count(&calls), 2);
+        assert_eq!(ids(missed.fresh(&calls, &region)), [5, 4]);
+
+        // Called back.
+        calls.insert(0, call(6, 4, Kind::Outgoing, "060"));
+        assert_eq!(ids(missed.fresh(&calls, &region)), [4]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

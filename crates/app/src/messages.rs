@@ -189,13 +189,15 @@ pub fn file_name(message: &Message) -> String {
     format!("{}{date} {who}.wav", t("Recording"))
 }
 
-/// `manage` adds the menu, the overview only plays.
+pub fn length(message: &Message) -> Option<String> {
+    // The router rounds up.
+    (message.minutes > 0).then(|| fill(&t("up to {} min"), &message.minutes.to_string()))
+}
+
+/// `manage` adds the menu.
 pub fn row(message: &Message, manage: bool) -> adw::ActionRow {
     let mut details: Vec<String> = message.date.map(rows::when).into_iter().collect();
-    if message.minutes > 0 {
-        // The router rounds up.
-        details.push(fill(&t("up to {} min"), &message.minutes.to_string()));
-    }
+    details.extend(length(message));
     let row = adw::ActionRow::builder()
         .title(title(message))
         .subtitle(rows::join(&details))

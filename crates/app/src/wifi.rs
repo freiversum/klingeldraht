@@ -10,7 +10,7 @@ use crate::app::{App, State};
 use crate::columns::Columns;
 use crate::pane::Pane;
 use crate::rows;
-use crate::text::{self, t};
+use crate::text::{self, fill, t};
 
 /// The switch for the guest access, on two pages.
 pub struct Guest {
@@ -49,7 +49,14 @@ impl Guest {
         self.row.set_visible(guest.is_some());
         if let Some(guest) = guest {
             self.updating.set(true);
-            self.row.set_subtitle(&guest.ssid);
+            let count = state.home.as_ref().map_or(0, |h| {
+                h.hosts.iter().filter(|h| h.guest && h.active).count()
+            });
+            let mut details = vec![guest.ssid.clone()];
+            if guest.enabled && count > 0 {
+                details.push(fill(&t("{} connected"), &count.to_string()));
+            }
+            self.row.set_subtitle(&rows::join(&details));
             self.row.set_active(guest.enabled);
             self.row.set_sensitive(!state.switching);
             self.updating.set(false);
@@ -82,17 +89,7 @@ impl Wifi {
         guest_code.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         guest_code.connect_activated({
             let app = app.clone();
-            move |_| {
-                let guest = app
-                    .state
-                    .borrow()
-                    .home
-                    .as_ref()
-                    .and_then(|h| h.networks.iter().find(|n| n.guest).cloned());
-                if let Some(guest) = guest {
-                    show_code(&app, guest);
-                }
-            }
+            move |_| show_guest_code(&app)
         });
         let guest_group = adw::PreferencesGroup::builder()
             .title(t("Guests"))
@@ -334,6 +331,18 @@ fn start_wps(app: &Rc<App>, enable: bool) {
             status.set_description(Some(&description));
         },
     );
+}
+
+pub fn show_guest_code(app: &Rc<App>) {
+    let guest = app
+        .state
+        .borrow()
+        .home
+        .as_ref()
+        .and_then(|h| h.networks.iter().find(|n| n.guest).cloned());
+    if let Some(guest) = guest {
+        show_code(app, guest);
+    }
 }
 
 /// Fetches the password only now, it is kept nowhere.

@@ -26,7 +26,8 @@
   something get a key, fill the list inside of `Duo::refill`. It opens the first row by
   itself, but not one with the class `unread`, because opening marks a fax as read.
 - All other pages are `Columns` (`columns.rs`): groups in two columns from 860 px on, in
-  the order they were added, and like `AdwPreferencesPage` below that.
+  the order they were added, and like `AdwPreferencesPage` below that. They are balanced,
+  unless `break_before` says where the second one starts.
 - Use `add_css_class` for an `AdwButtonRow`: setting all classes drops its own.
 
 ## Build and test
@@ -55,6 +56,8 @@ JOIN=1 build-aux/ui-test/run.sh    # report of a new device
 START=1 build-aux/ui-test/run.sh   # what is there before the router answers
 VPN=1 build-aux/ui-test/run.sh     # the way home, with a pretend NetworkManager
 PHONE=1 build-aux/ui-test/run.sh   # the computer as a phone, with LOOK=1 dark and narrow
+NEWS=1 build-aux/ui-test/run.sh    # what is new on the overview, with DARK=1 dark
+NEWS=2 build-aux/ui-test/run.sh    # dismissing it, and the switches on the overview
 WIDE=1 build-aux/ui-test/run.sh   # large window: people and devices, with DARK=1 dark
 WIDE=2 build-aux/ui-test/run.sh   # large window: faxes, two columns, getting smaller
 LIFE=1 build-aux/ui-test/run.sh    # background, updates, home network, forgetting the login
@@ -212,6 +215,17 @@ gapplication action de.linuxundich.Klingeldraht send-file "'/path/letter.pdf'"
   window opens.
 - If the router does not answer, calls and contacts stay. Devices and networks do not,
   nobody knows who is connected.
+
+## What is new
+
+- `news.rs` in the core collects it from what is already loaded. What was dismissed is in
+  `news.json` in `~/.local/share/klingeldraht`, with the unknown devices that joined.
+- *Mark All as Seen* clears the group only. Messages and faxes stay new on their pages, and
+  nothing changes on the router. Missed calls have one mark for the overview, the sidebar
+  and the notification.
+- A missed call is settled by a later call with the same number, in either direction.
+- Outages count from two minutes on, so a reconnect at night is not news. They are gone once
+  the page *Internet* was open. Unknown devices are only listed if their notification is on.
 
 ## Data usage and outages
 

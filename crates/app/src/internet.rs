@@ -103,6 +103,15 @@ pub fn summary(internet: &Internet) -> String {
     }
 }
 
+/// What kind of connection, and since when.
+pub fn details(internet: &Internet) -> Vec<String> {
+    let mut details: Vec<_> = carrier(internet.carrier).into_iter().collect();
+    if internet.connected {
+        details.push(text::since(internet.uptime));
+    }
+    details
+}
+
 impl Page {
     pub fn new(app: &Rc<App>) -> Self {
         let state = adw::ActionRow::builder()
@@ -120,7 +129,7 @@ impl Page {
         let settings = rows::router_button("network/settings");
         settings.set_visible(false);
         state.add_suffix(&settings);
-        let graph = Graph::new();
+        let graph = Graph::new(110);
         let top = adw::PreferencesGroup::new();
         top.add(&state);
         top.add(&graph.row);
@@ -178,11 +187,7 @@ impl Page {
             return;
         };
         self.state.set_title(&summary(internet));
-        let mut details: Vec<_> = carrier(internet.carrier).into_iter().collect();
-        if internet.connected {
-            details.push(text::since(internet.uptime));
-        }
-        self.state.set_subtitle(&rows::join(&details));
+        self.state.set_subtitle(&rows::join(&details(internet)));
         self.limit
             .set_visible(internet.connected && internet.max_down > 0);
         self.limit.set_label(&format!(
@@ -237,8 +242,8 @@ fn quality(line: Line) -> Vec<(String, String)> {
     }
 }
 
-struct Graph {
-    row: adw::PreferencesRow,
+pub struct Graph {
+    pub row: adw::PreferencesRow,
     area: gtk::DrawingArea,
     down: gtk::Label,
     up: gtk::Label,
@@ -399,10 +404,11 @@ impl Curve {
 }
 
 impl Graph {
-    fn new() -> Self {
+    /// A low one leaves out how long and how high it is.
+    pub fn new(height: i32) -> Self {
         let curve: Rc<Curve> = Rc::default();
         let area = gtk::DrawingArea::builder()
-            .content_height(110)
+            .content_height(height)
             .hexpand(true)
             .accessible_role(gtk::AccessibleRole::Img)
             .build();
@@ -450,6 +456,7 @@ impl Graph {
             .build();
         content.append(&legend);
         content.append(&area);
+        peak.set_visible(height >= 100);
         content.append(&peak);
         let row = adw::PreferencesRow::builder()
             .activatable(false)
@@ -466,7 +473,7 @@ impl Graph {
         }
     }
 
-    fn show(&self, rates: &VecDeque<(Instant, Rates)>) {
+    pub fn show(&self, rates: &VecDeque<(Instant, Rates)>) {
         self.curve.rates.replace(rates.clone());
         let now = rates.back().map(|(_, r)| *r).unwrap_or_default();
         self.down

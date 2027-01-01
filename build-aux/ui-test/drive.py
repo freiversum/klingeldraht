@@ -17,6 +17,7 @@ binary, box, out = sys.argv[1:4]
 APP = "de.linuxundich.Klingeldraht"
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 fake = open(box, "w", buffering=1)
+START = time.monotonic()
 
 
 # The names are German here, the screenshots for the README are not.
@@ -28,7 +29,7 @@ if os.environ.get("SHOTS"):
 
 
 def ok(text):
-    print("ok", text, flush=True)
+    print("ok", text, f"[{time.monotonic() - START:.1f}]" if os.environ.get("TIMES") else "", flush=True)
 
 
 def until(check, what, timeout=10):
@@ -657,6 +658,108 @@ def wide():
     app.wait(5)
 
 
+def names():
+    return [n for _, n in texts()]
+
+
+def news():
+    """Everything new stands on the overview until it is done or dismissed."""
+    global app
+    action("maximize", GLib.Variant("b", True))
+    see("Nachricht von Praxis Dr. Lindner")
+    see("Update für Repeater Flur")
+    time.sleep(0.5)
+    shot("150-news")
+    for line in ("missed 02214710233", "missed 02214710233", "anonymous", "", "fax", "join"):
+        fake.write(line + "\n")
+        time.sleep(0.3)
+    see("2 Anrufe verpasst")
+    see("Fax von Marlene Vogt")
+    see("Neues Gerät: ")
+    see("weitere anzeigen")
+    assert "Update für Repeater Flur" not in names(), "more than five rows"
+    time.sleep(0.5)
+    shot("151-many")
+    button = next(n for _, n in texts() if "weitere anzeigen" in n)
+    open_row(button)
+    see("Update für Repeater Flur")
+    shot("152-all")
+    action("maximize", GLib.Variant("b", False))
+    time.sleep(0.8)
+    shot("153-normal")
+    action("maximize", GLib.Variant("b", True))
+    time.sleep(0.5)
+
+    # Done with one of them.
+    device = next(n for _, n in texts() if n.startswith("Neues Gerät: "))
+    open_row(device)
+    see("Internet erlauben")
+    go("Übersicht")
+    gone("Neues Gerät: ")
+    open_row("Update für Repeater Flur")
+    see("Abbrechen")
+    press_in_dialog("Abbrechen")
+
+    action("quit")
+    app.wait(5)
+
+
+def old_news():
+    """Dismissed once, and the switches next to it."""
+    global app
+    action("maximize", GLib.Variant("b", True))
+    fake.write("missed 02214710233\nmissed 02214710233\n")
+    time.sleep(0.3)
+    fake.write("fax\n")
+    see("2 Anrufe verpasst")
+    see("Fax von Marlene Vogt")
+
+    # The same switches are on two pages.
+    switch("Rufumleitung")
+    time.sleep(0.5)
+    on = is_on("Rufumleitung")
+    go("Box-Einstellungen")
+    time.sleep(0.5)
+    assert is_on("Rufumleitung") == on, "the pages differ"
+    switch("Rufumleitung")
+    time.sleep(0.5)
+    go("Übersicht")
+    assert is_on("Rufumleitung") != on, "the pages differ"
+    ok("the switches agree")
+    switch("Gastzugang")
+    see("QR-Code anzeigen")
+    time.sleep(0.5)
+    shot("155-guest")
+    press("QR-Code anzeigen")
+    see("Kennwort anzeigen")
+    key(0xFF1B)
+    gone("Kennwort anzeigen")
+
+    press("Alles gesehen")
+    gone("Alles gesehen")
+    gone("2 Anrufe verpasst")
+    time.sleep(0.5)
+    shot("154-nothing-new")
+    go("Anrufbeantworter")
+    see("Neu")
+    go("Fax")
+    see("Neu")
+    ok("messages and faxes stay new")
+    action("quit")
+    app.wait(5)
+    app = subprocess.Popen([binary])
+    see("Letzte Anrufe")
+    time.sleep(1.5)
+    assert "Alles gesehen" not in names(), names()
+    ok("stays dismissed")
+    fake.write("missed 03023125014\n")
+    time.sleep(0.3)
+    action("refresh")
+    see("1 Anruf verpasst")
+    action("quit")
+    app.wait(5)
+
+
 def wide_faxes():
     """Nothing is read unasked, and nothing gets lost in a smaller window."""
     global app
@@ -922,6 +1025,7 @@ def vpn():
 def found_vpn():
     """A connection that was there before is switched, but not changed."""
     global app
+    see("Heimweg · Ausgeschaltet")
     go("Internet")
     see("Heimweg · Ausgeschaltet")
     gone("VPN entfernen …")
@@ -1101,12 +1205,16 @@ def record():
                {"Address": {"at": since.isoformat(), "address": "203.0.113.42"}}]
     folder = f"{os.environ['XDG_DATA_HOME']}/klingeldraht"
     os.makedirs(folder, exist_ok=True)
+    with open(f"{folder}/news.json", "w") as f:
+        json.dump({"outages": "2026-01-01T00:00:00"}, f)
     with open(f"{folder}/connection.json", "w") as f:
         json.dump({"days": days, "events": events, "since": since.isoformat(), "ipv4": "203.0.113.42"}, f)
 
 
 def line():
     home = os.environ["HOME"]
+    see("Internet war")
+    see("Heute ")
     go("Internet")
     see("Datenverbrauch")
     see("14,1 GB")
@@ -1124,6 +1232,9 @@ def line():
     shot("111-log")
     open_row("Ältere Einträge anzeigen")
     gone("Ältere Einträge anzeigen")
+    go("Übersicht")
+    gone("Internet war")
+    go("Internet")
 
     since = len(notes())
     fake.write("offline\n")
@@ -1509,11 +1620,14 @@ if os.environ.get("CONFIG"):
     action("quit")
     app.wait(5)
     sys.exit()
-if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE"))):
+if not any(map(os.environ.get, ("LIFE", "ACTIONS", "CALLING", "START", "JOIN", "VPN", "PHONE", "BOOKS", "LINE", "WIDE", "NEWS"))):
     pages()
     shortcuts()
     action("quit")
     app.wait(5)
+    sys.exit()
+if os.environ.get("NEWS"):
+    news() if os.environ["NEWS"] == "1" else old_news()
     sys.exit()
 if os.environ.get("WIDE"):
     wide() if os.environ["WIDE"] == "1" else wide_faxes()

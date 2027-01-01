@@ -5,6 +5,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::gio;
 use klingeldraht_core::faxes::Archive;
+use klingeldraht_core::news::Item;
 use klingeldraht_core::record::Record;
 
 use crate::app::{App, State};
@@ -271,15 +272,22 @@ impl Shell {
     }
 
     /// `None` while nothing is recorded.
-    pub fn update_record(&self, record: Option<&Record>, filled: bool) {
+    pub fn update_record(&self, state: &State, record: Option<&Record>, filled: bool) {
+        self.home.update_record(state, record);
         self.internet.usage.update(record, filled);
     }
 
+    pub fn update_news(&self, items: Vec<Item>) {
+        self.home.update_news(items);
+    }
+
     pub fn update_config(&self, state: &State) {
+        self.home.update_config(state);
         self.config.update(state);
     }
 
     pub fn adopt_config(&self, state: &State) {
+        self.home.update_config(state);
         self.config.adopt(state);
     }
 

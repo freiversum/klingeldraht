@@ -18,6 +18,8 @@
 # WIDE=1 tests a large window with people and devices next to their lists,
 # WIDE=2 faxes, pages in two columns, and what happens when it gets smaller.
 # DARK=1 with it: dark.
+# NEWS=1 tests what is new on the overview, NEWS=2 how it goes away, and the
+# switches there. DARK=1 with it: dark.
 # SHOTS=1 takes the English screenshots for the README.
 # LOOK=1 stops after the pages, narrow, dark, and with the call monitor and CAPI off.
 set -euo pipefail
@@ -55,6 +57,11 @@ if [ -n "${WIDE:-}" ]; then
   monitor=1920x1080 port=11030 offset=18
   [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; port=11031 offset=19; }
   [ "$WIDE" = 1 ] || { port=$((port + 2)) offset=$((offset + 2)); }
+fi
+if [ -n "${NEWS:-}" ]; then
+  monitor=1920x1080 port=11035 offset=23; export KLINGELDRAHT_DEVICES=1000
+  [ -z "${DARK:-}" ] || { export ADW_DEBUG_COLOR_SCHEME=prefer-dark; port=11036 offset=24; }
+  [ "$NEWS" = 1 ] || { port=$((port + 2)) offset=$((offset + 2)); }
 fi
 [ -z "${VPN:-}" ] || { port=11020 offset=8; [ "$VPN" = 1 ] || { port=11034 offset=22; }; }
 [ -z "${PHONE:-}" ] || { port=$((11021 + offset)) offset=$((9 + offset)); [ -z "${LOOK:-}" ] || port=11022; }

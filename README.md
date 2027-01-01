@@ -7,6 +7,8 @@ machine, send a fax and keep an eye on your home network.
 
 ## What it does
 
+- **Overview:** what is new comes first, from missed calls to outages, next to the switches
+  you need most.
 - **Calls:** a notification with the caller's name while the phone rings, even
   with the window closed. The list of calls can be searched and filtered, and
   the router dials for you, also from phone links on websites. See who is on the phone and for how long, and which

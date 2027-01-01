@@ -23,6 +23,7 @@ use klingeldraht_core::known::Known;
 use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::messages::Message;
 use klingeldraht_core::missed::Missed;
+use klingeldraht_core::news::{self, Item, Sources};
 use klingeldraht_core::phonebook::Contact;
 use klingeldraht_core::record::{self, Change, Record};
 use klingeldraht_core::service::{self, Command, Data, Monitor, Notice, Ringing, Talk};
@@ -267,6 +268,7 @@ pub struct App {
     /// When GNOME Contacts were asked for names.
     names_at: Cell<Option<Instant>>,
     missed: RefCell<Missed>,
+    news: RefCell<news::News>,
     music: Rc<Music>,
     dial_turn: Cell<u32>,
     sending: RefCell<Option<Sending>>,
@@ -326,6 +328,10 @@ impl App {
             record_watch: RefCell::default(),
             names_at: Cell::default(),
             missed: RefCell::new(Missed::open(&glib::user_data_dir().join("klingeldraht"))),
+            news: RefCell::new(news::News::open(
+                &glib::user_data_dir().join("klingeldraht"),
+                faxes::now(),
+            )),
             music: Rc::default(),
             dial_turn: Cell::default(),
             sending: RefCell::default(),
@@ -672,6 +678,9 @@ impl App {
             self.load_config();
         }
         self.look_at_calls();
+        if position == Some(shell::INTERNET) {
+            self.look_at_outages();
+        }
         // On every page, so the curve is there when the page is opened.
         if position.is_none() {
             self.lock();
@@ -802,6 +811,9 @@ impl App {
                                 home.mesh.complete(&mut home.hosts);
                             }
                             app.remember(Some(&home));
+                            if let Err(e) = app.news.borrow_mut().tidy(&home.hosts) {
+                                eprintln!("klingeldraht: news: {e}");
+                            }
                             state.home = Some(home);
                             state.old.home = false;
                         }
@@ -921,10 +933,77 @@ impl App {
         if let Some(window) = &*self.window.borrow() {
             let record = self.record.borrow();
             let filled = record.as_ref().is_some_and(|r| !r.is_empty());
-            window
-                .shell
-                .update_record(record.as_ref().filter(|_| settings::record()), filled);
+            window.shell.update_record(
+                &self.state.borrow(),
+                record.as_ref().filter(|_| settings::record()),
+                filled,
+            );
         }
+        self.look_at_outages();
+        self.refresh_news();
+    }
+
+    /// Shows what is new on the overview, and runs `also` with all of it.
+    fn with_news<T>(&self, also: impl FnOnce(&mut news::News, &Sources) -> T) -> T {
+        let state = self.state.borrow();
+        let (faxes, missed, record) = (
+            self.faxes.borrow(),
+            self.missed.borrow(),
+            self.record.borrow(),
+        );
+        let mut sources = Sources {
+            record: record.as_ref().filter(|_| settings::record()),
+            hosts: state.home.as_ref().map_or(&[], |h| &h.hosts),
+            ..Sources::default()
+        };
+        if let Some(data) = &state.data {
+            sources.region = data.region.clone();
+            sources.missed = missed.fresh(&data.calls, &data.region);
+            sources.messages = &data.messages;
+            sources.faxes = data.calls.iter().filter(|c| faxes.is_new(c)).collect();
+        }
+        also(&mut self.news.borrow_mut(), &sources)
+    }
+
+    fn refresh_news(&self) {
+        if let Some(window) = &*self.window.borrow() {
+            let items = self.with_news(|news, sources| news.items(sources));
+            window.shell.update_news(items);
+        }
+    }
+
+    /// Everything is known now, though messages and faxes stay new on their
+    /// own pages.
+    fn dismiss_news(&self) {
+        if let Err(e) = self.with_news(|news, sources| news.dismiss(sources, faxes::now())) {
+            eprintln!("klingeldraht: news: {e}");
+        }
+        self.mark_calls_seen();
+        self.look_at_calls();
+    }
+
+    /// Outages are old once the page with the log was in front of the user.
+    fn look_at_outages(&self) {
+        let shown = self
+            .window
+            .borrow()
+            .as_ref()
+            .is_some_and(|w| w.window.is_active() && w.shell.position() == shell::INTERNET);
+        if !shown {
+            return;
+        }
+        let result = self.with_news(|news, sources| {
+            let mut items = news.items(sources).into_iter();
+            if items.any(|i| matches!(i, Item::Outage { .. })) {
+                news.saw_outages(faxes::now())
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = result {
+            eprintln!("klingeldraht: news: {e}");
+        }
+        self.refresh_news();
     }
 
     fn delete_record(self: &Rc<Self>) {
@@ -972,7 +1051,13 @@ impl App {
         if !settings::notify().devices {
             return;
         }
-        match self.known.borrow_mut().joined(hosts) {
+        let joined = self.known.borrow_mut().joined(hosts);
+        if let Ok(new) = &joined
+            && let Err(e) = self.news.borrow_mut().joined(new, faxes::now())
+        {
+            eprintln!("klingeldraht: news: {e}");
+        }
+        match joined {
             Ok(new) if new.len() > SINGLE_DEVICES => {
                 notify::many_joined(&self.application, new.len());
             }
@@ -1002,6 +1087,10 @@ impl App {
         }
         duo.open(mac, &page.page);
         self.device.replace(Some(page));
+        if let Err(e) = self.news.borrow_mut().met(mac) {
+            eprintln!("klingeldraht: news: {e}");
+        }
+        self.refresh_news();
     }
 
     fn duo(&self, pick: impl Fn(&Shell) -> &Rc<Duo>) -> Option<Rc<Duo>> {
@@ -1278,6 +1367,7 @@ impl App {
         if let Some(window) = &*self.window.borrow() {
             window.shell.update_network(&self.state.borrow());
         }
+        self.refresh_news();
         if let Some(page) = &*self.device.borrow() {
             page.update(&self.state.borrow());
         }
@@ -1381,6 +1471,7 @@ impl App {
                 .shell
                 .update_faxes(&self.state.borrow(), &self.faxes.borrow());
         }
+        self.refresh_news();
     }
 
     /// Asks the router whether it takes faxes from here. Makes no call.
@@ -2071,7 +2162,10 @@ impl App {
         window.add_breakpoint(wide);
         window.connect_is_active_notify({
             let app = self.clone();
-            move |_| app.look_at_calls()
+            move |_| {
+                app.look_at_calls();
+                app.look_at_outages();
+            }
         });
         window.connect_close_request({
             let app = self.clone();
@@ -2355,6 +2449,11 @@ impl App {
             }),
             entry("phone-hang-up", None, |app, _| phone::hang_up(app)),
             entry("phone-show", None, |app, _| phone::show(app)),
+            entry("dismiss-news", None, |app, _| app.dismiss_news()),
+            entry("show-messages", None, |app, _| {
+                app.show();
+                app.open(shell::MESSAGES);
+            }),
             entry("show-calls", None, |app, _| {
                 app.show();
                 app.open(shell::CALLS);
@@ -2726,23 +2825,33 @@ impl App {
 
     /// Missed calls are old once the list was in front of the user.
     fn look_at_calls(&self) {
-        let window = self.window.borrow();
-        let Some(window) = &*window else {
-            return;
-        };
-        let state = self.state.borrow();
-        let Some(data) = &state.data else {
-            return;
-        };
-        let mut missed = self.missed.borrow_mut();
-        if window.window.is_active() && window.shell.position() == shell::CALLS && !state.old.data {
-            match missed.look(&data.calls) {
-                Ok(true) => notify::missed_seen(&self.application),
-                Ok(false) => {}
-                Err(e) => eprintln!("klingeldraht: missed calls: {e}"),
-            }
+        let shown = self
+            .window
+            .borrow()
+            .as_ref()
+            .is_some_and(|w| w.window.is_active() && w.shell.position() == shell::CALLS);
+        if shown {
+            self.mark_calls_seen();
         }
-        window.shell.update_missed(missed.count(&data.calls));
+        if let (Some(window), Some(data)) = (&*self.window.borrow(), &self.state.borrow().data) {
+            let missed = self.missed.borrow();
+            window
+                .shell
+                .update_missed(missed.fresh(&data.calls, &data.region).len());
+        }
+        self.refresh_news();
+    }
+
+    fn mark_calls_seen(&self) {
+        let state = self.state.borrow();
+        let Some(data) = state.data.as_ref().filter(|_| !state.old.data) else {
+            return;
+        };
+        match self.missed.borrow_mut().look(&data.calls) {
+            Ok(true) => notify::missed_seen(&self.application),
+            Ok(false) => {}
+            Err(e) => eprintln!("klingeldraht: missed calls: {e}"),
+        }
     }
 
     fn forget(self: &Rc<Self>) {
@@ -2810,6 +2919,9 @@ impl App {
         self.phone.desk.replace(None);
         phone::restart(self);
         self.device.replace(None);
+        if let Err(e) = self.news.borrow_mut().reset(faxes::now()) {
+            eprintln!("klingeldraht: news: {e}");
+        }
         // Those of another router would all be new.
         if let Err(e) = self.known.borrow_mut().reset() {
             eprintln!("klingeldraht: known devices: {e}");

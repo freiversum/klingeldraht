@@ -16,10 +16,12 @@ const KEY: &str = "duo:";
 
 /// Icons start below the title of their group, and the background of a row
 /// reaches as far as in the sidebar. Titles at the top of two columns are in
-/// line, whether they are the first ones or have a description.
+/// line, whether they are the first ones or have a description. `even`: also
+/// if some have a button.
 const STYLE: &str = "
 .columns > preferencesgroup:first-child box.header { margin-top: 6px; }
 .columns > preferencesgroup box.header:not(.single-line) { margin-top: 8px; }
+.columns.even > preferencesgroup box.header { margin-top: 0; min-height: 34px; }
 .duo-list { margin: 0 -12px; padding: 0; }
 .duo-list > row { margin: 2px 6px; padding: 0; }
 .duo-list > row > box.header { margin: 0 6px; }

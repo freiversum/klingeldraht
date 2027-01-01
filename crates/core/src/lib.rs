@@ -22,6 +22,7 @@ pub mod mesh;
 pub mod messages;
 pub mod missed;
 pub mod monitor;
+pub mod news;
 pub mod number;
 pub mod phonebook;
 pub mod record;

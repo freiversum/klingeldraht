@@ -17,6 +17,7 @@ mod home;
 mod internet;
 mod messages;
 mod music;
+mod news;
 mod nm;
 mod notify;
 mod pane;

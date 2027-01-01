@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Overview that starts with what is new: missed calls, messages, faxes, unknown devices,
+  outages and updates for repeaters, each with one button or page that takes care of it
+- Data rates, guest network with its QR code, VPN to home, answering machine, diversions and
+  wake-up calls on the overview
 - Assistant that finds the router and creates an access of its own on it
 - Notifications for incoming and missed calls with names, also without a window
 - One notification for all calls missed while the app was not running, and a count

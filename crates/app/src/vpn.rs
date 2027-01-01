@@ -36,7 +36,7 @@ pub enum Vpn {
 }
 
 impl Vpn {
-    fn connection(&self) -> Option<&nm::Vpn> {
+    pub fn connection(&self) -> Option<&nm::Vpn> {
         match self {
             Self::Ready(vpn) | Self::Found(vpn) => Some(vpn),
             Self::Unavailable | Self::Missing => None,
@@ -154,12 +154,72 @@ fn reason(mut error: glib::Error) -> String {
     fill(&t("NetworkManager refuses: {}"), error.message())
 }
 
+/// Switches the connection, on two pages.
+pub struct Switch {
+    pub row: adw::SwitchRow,
+    icon: gtk::Image,
+    quiet: Rc<Cell<bool>>,
+}
+
+impl Switch {
+    pub fn new(app: &Rc<App>) -> Self {
+        let quiet = Rc::new(Cell::new(false));
+        let row = adw::SwitchRow::builder()
+            .title(t("VPN to Home"))
+            .visible(false)
+            .use_markup(false)
+            .build();
+        let icon = gtk::Image::new();
+        row.add_prefix(&icon);
+        row.connect_active_notify({
+            let (app, quiet) = (app.clone(), quiet.clone());
+            move |row| {
+                let on = row.is_active();
+                if !quiet.get() {
+                    work(&app, move |id| async move { nm::switch(&id, on).await });
+                }
+            }
+        });
+        Self { row, icon, quiet }
+    }
+
+    pub fn update(&self, vpn: &Vpn) {
+        let own = matches!(vpn, Vpn::Ready(_));
+        self.row.set_visible(vpn.connection().is_some());
+        let Some(vpn) = vpn.connection() else {
+            return;
+        };
+        self.quiet.set(true);
+        self.row.set_active(vpn.active);
+        self.quiet.set(false);
+        let state = if vpn.active {
+            t("Switched on")
+        } else {
+            t("Switched off")
+        };
+        self.row.set_subtitle(&if own {
+            state
+        } else {
+            rows::join(&[vpn.name.clone(), state])
+        });
+        self.icon.set_icon_name(Some(if vpn.active {
+            "network-vpn-symbolic"
+        } else {
+            "network-vpn-disabled-symbolic"
+        }));
+        if vpn.active {
+            self.icon.add_css_class("success");
+        } else {
+            self.icon.remove_css_class("success");
+        }
+    }
+}
+
 /// The rows on the page of the internet connection.
 pub struct Group {
     pub group: adw::PreferencesGroup,
     setup: adw::ActionRow,
-    switch: adw::SwitchRow,
-    icon: gtk::Image,
+    switch: Switch,
     scope: adw::ComboRow,
     remove: adw::ButtonRow,
     /// The rows are being set, the user does nothing.
@@ -190,21 +250,7 @@ impl Group {
             move |_| Setup::open(&app)
         });
 
-        let switch = adw::SwitchRow::builder()
-            .title(t("VPN to Home"))
-            .use_markup(false)
-            .build();
-        let icon = gtk::Image::new();
-        switch.add_prefix(&icon);
-        switch.connect_active_notify({
-            let (app, quiet) = (app.clone(), quiet.clone());
-            move |row| {
-                let on = row.is_active();
-                if !quiet.get() {
-                    work(&app, move |id| async move { nm::switch(&id, on).await });
-                }
-            }
-        });
+        let switch = Switch::new(app);
 
         let scope = adw::ComboRow::builder()
             .title(t("What Goes Through It"))
@@ -234,14 +280,13 @@ impl Group {
         });
 
         group.add(&setup);
-        group.add(&switch);
+        group.add(&switch.row);
         group.add(&scope);
         group.add(&remove);
         Self {
             group,
             setup,
             switch,
-            icon,
             scope,
             remove,
             quiet,
@@ -253,36 +298,15 @@ impl Group {
         let ready = vpn.connection();
         let own = matches!(vpn, Vpn::Ready(_));
         self.setup.set_visible(ready.is_none());
-        self.switch.set_visible(ready.is_some());
+        self.switch.update(vpn);
         self.scope.set_visible(own);
         self.remove.set_visible(own);
         let Some(vpn) = ready else {
             return;
         };
         self.quiet.set(true);
-        self.switch.set_active(vpn.active);
         self.scope.set_selected(vpn.everything.into());
         self.quiet.set(false);
-        let state = if vpn.active {
-            t("Switched on")
-        } else {
-            t("Switched off")
-        };
-        self.switch.set_subtitle(&if own {
-            state
-        } else {
-            rows::join(&[vpn.name.clone(), state])
-        });
-        self.icon.set_icon_name(Some(if vpn.active {
-            "network-vpn-symbolic"
-        } else {
-            "network-vpn-disabled-symbolic"
-        }));
-        if vpn.active {
-            self.icon.add_css_class("success");
-        } else {
-            self.icon.remove_css_class("success");
-        }
     }
 }
 

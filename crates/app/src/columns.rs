@@ -44,7 +44,8 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(groups: &[gtk::Widget], width: i32) -> Self {
+    /// `second` starts the right column, if it is not to be balanced.
+    fn new(groups: &[gtk::Widget], width: i32, second: Option<&gtk::Widget>) -> Self {
         let two = width >= WIDE && groups.len() > 1;
         let column = if two {
             (width.min(MOST) - GAP) / 2
@@ -55,7 +56,12 @@ impl Plan {
             .iter()
             .map(|g| g.measure(gtk::Orientation::Vertical, column).1)
             .collect();
-        let left = if two { split(&heights) } else { heights.len() };
+        let fixed = || groups.iter().position(|g| Some(g) == second);
+        let left = if two {
+            fixed().unwrap_or_else(|| split(&heights))
+        } else {
+            heights.len()
+        };
         Self {
             width: column,
             heights,
@@ -72,7 +78,9 @@ mod imp {
     use super::*;
 
     #[derive(Default)]
-    pub struct Body;
+    pub struct Body {
+        pub second: glib::WeakRef<gtk::Widget>,
+    }
 
     #[glib::object_subclass]
     impl ObjectSubclass for Body {
@@ -115,13 +123,13 @@ mod imp {
                 return (least, least.max(COLUMN), -1, -1);
             }
             let width = if size < 0 { COLUMN } else { size.max(least) };
-            let height = Plan::new(&groups, width).height();
+            let height = Plan::new(&groups, width, self.second.upgrade().as_ref()).height();
             (height, height, -1, -1)
         }
 
         fn size_allocate(&self, width: i32, _: i32, _: i32) {
             let groups = self.groups();
-            let plan = Plan::new(&groups, width);
+            let plan = Plan::new(&groups, width, self.second.upgrade().as_ref());
             let two = plan.left < groups.len();
             let whole = if two {
                 2 * plan.width + GAP
@@ -195,6 +203,16 @@ impl Columns {
 
     pub fn add(&self, group: &adw::PreferencesGroup) {
         group.set_parent(&self.body);
+    }
+
+    /// For a page where only some titles have a button next to them.
+    pub fn even(&self) {
+        self.body.add_css_class("even");
+    }
+
+    /// The right column starts with this group.
+    pub fn break_before(&self, group: &adw::PreferencesGroup) {
+        self.body.imp().second.set(Some(group.upcast_ref()));
     }
 }
 

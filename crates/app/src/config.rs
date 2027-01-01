@@ -49,6 +49,7 @@ pub struct Page {
     pub view: adw::ToolbarView,
     app: Rc<App>,
     content: Columns,
+    telephone: Telephone,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     shown: RefCell<Shown>,
     /// The list of forwardings is open.
@@ -118,6 +119,147 @@ fn command(
     row
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Switch {
+    Machine(u32),
+    Diversion(u32),
+    Alarm(u32),
+}
+
+impl Switch {
+    fn turn(self, app: &Rc<App>, on: bool) {
+        match self {
+            Self::Machine(index) => app.change_basics(
+                |b| {
+                    let machines = b.answering.iter_mut().map(|a| &mut a.machine);
+                    machines
+                        .filter(|m| m.index == index)
+                        .for_each(|m| m.enabled = on);
+                },
+                move |r| async move { r.switch_machine(index, on).await },
+            ),
+            Self::Diversion(id) => app.change_basics(
+                |b| {
+                    let list = b.diversions.iter_mut();
+                    list.filter(|d| d.id == id).for_each(|d| d.enabled = on);
+                },
+                move |r| async move { r.switch_diversion(id, on).await },
+            ),
+            Self::Alarm(index) => app.change_basics(
+                |b| {
+                    let list = b.alarms.iter_mut();
+                    list.filter(|a| a.index == index)
+                        .for_each(|a| a.enabled = on);
+                },
+                move |r| async move { r.switch_alarm(index, on).await },
+            ),
+        }
+    }
+}
+
+/// What a row says, without its state.
+#[derive(Debug, Clone, PartialEq)]
+struct Label {
+    switch: Switch,
+    icon: &'static str,
+    title: String,
+    details: String,
+}
+
+/// Answering machines, diversions and wake-up calls, on two pages.
+pub struct Telephone {
+    pub group: adw::PreferencesGroup,
+    app: Rc<App>,
+    rows: RefCell<Vec<(Label, adw::SwitchRow)>>,
+    /// The rows are being set, the user does nothing.
+    quiet: Rc<Cell<bool>>,
+}
+
+impl Telephone {
+    pub fn new(app: &Rc<App>) -> Self {
+        Self {
+            group: adw::PreferencesGroup::builder()
+                .title(t("Telephone"))
+                .visible(false)
+                .build(),
+            app: app.clone(),
+            rows: RefCell::default(),
+            quiet: Rc::default(),
+        }
+    }
+
+    fn labels(basics: &Basics) -> Vec<(Label, bool)> {
+        let or = |name: &str, other: String| {
+            if name.is_empty() {
+                other
+            } else {
+                name.to_owned()
+            }
+        };
+        let machines = basics.answering.iter().map(|answering| {
+            let machine = &answering.machine;
+            let label = Label {
+                switch: Switch::Machine(machine.index),
+                icon: "audio-input-microphone-symbolic",
+                title: or(&machine.name, t("Answering Machine")),
+                details: match answering.seconds {
+                    Some(0) => t("Answers at once"),
+                    Some(seconds) => fill(&t("Answers after {} seconds"), &seconds.to_string()),
+                    None => String::new(),
+                },
+            };
+            (label, machine.enabled)
+        });
+        let diversions = basics.diversions.iter().map(|diversion| {
+            let label = Label {
+                switch: Switch::Diversion(diversion.id),
+                icon: "call-outgoing-symbolic",
+                title: t("Call Diversion"),
+                details: describe(diversion),
+            };
+            (label, diversion.enabled)
+        });
+        let alarms = basics.alarms.iter().map(|alarm| {
+            let label = Label {
+                switch: Switch::Alarm(alarm.index),
+                icon: "alarm-symbolic",
+                title: or(&alarm.name, t("Wake-up Call")),
+                details: when(alarm),
+            };
+            (label, alarm.enabled)
+        });
+        machines.chain(diversions).chain(alarms).collect()
+    }
+
+    /// New rows only if they say something else, that would move the focus.
+    pub fn update(&self, basics: Option<&Basics>) {
+        let labels = basics.map(Self::labels).unwrap_or_default();
+        self.group.set_visible(!labels.is_empty());
+        let mut rows = self.rows.borrow_mut();
+        if rows.iter().map(|r| &r.0).ne(labels.iter().map(|l| &l.0)) {
+            for (_, row) in rows.drain(..) {
+                self.group.remove(&row);
+            }
+            for (label, on) in &labels {
+                let (app, quiet, which) = (self.app.clone(), self.quiet.clone(), label.switch);
+                let row = switch(&label.title, &label.details, *on, move |on| {
+                    if !quiet.get() {
+                        which.turn(&app, on);
+                    }
+                });
+                icon(&row, label.icon);
+                self.group.add(&row);
+                rows.push((label.clone(), row));
+            }
+        }
+        self.quiet.set(true);
+        for ((_, row), (_, on)) in rows.iter().zip(&labels) {
+            row.set_active(*on);
+        }
+        self.quiet.set(false);
+    }
+}
+
 impl Page {
     pub fn new(app: &Rc<App>) -> Self {
         let content = Columns::new();
@@ -128,6 +270,7 @@ impl Page {
             view,
             app: app.clone(),
             content,
+            telephone: Telephone::new(app),
             groups: RefCell::default(),
             shown: RefCell::default(),
             expanded: Rc::default(),
@@ -146,6 +289,8 @@ impl Page {
 
     /// The rows show this state already, because the user made it.
     pub fn adopt(&self, state: &State) {
+        // That may have been on the overview.
+        self.telephone.update(state.basics.as_ref());
         self.shown.replace(Shown::new(state));
     }
 
@@ -155,7 +300,8 @@ impl Page {
         let mut groups = Vec::new();
         match &shown.basics {
             Some(basics) => {
-                groups.extend(self.telephone(basics));
+                self.telephone.update(Some(basics));
+                groups.push(self.telephone.group.clone());
                 groups.push(self.network(basics, shown.guest.as_ref()));
             }
             None => {
@@ -174,68 +320,6 @@ impl Page {
             self.content.add(group);
         }
         self.groups.replace(groups);
-    }
-
-    fn telephone(&self, basics: &Basics) -> Option<adw::PreferencesGroup> {
-        let group = adw::PreferencesGroup::builder()
-            .title(t("Telephone"))
-            .build();
-        for (at, answering) in basics.answering.iter().enumerate() {
-            let machine = &answering.machine;
-            let details = match answering.seconds {
-                Some(0) => t("Answers at once"),
-                Some(seconds) => fill(&t("Answers after {} seconds"), &seconds.to_string()),
-                None => String::new(),
-            };
-            let title = if machine.name.is_empty() {
-                t("Answering Machine")
-            } else {
-                machine.name.clone()
-            };
-            let (app, index) = (self.app.clone(), machine.index);
-            let row = switch(&title, &details, machine.enabled, move |on| {
-                app.change_basics(
-                    |b| b.answering[at].machine.enabled = on,
-                    move |r| async move { r.switch_machine(index, on).await },
-                );
-            });
-            icon(&row, "audio-input-microphone-symbolic");
-            group.add(&row);
-        }
-        for (at, diversion) in basics.diversions.iter().enumerate() {
-            let (app, id) = (self.app.clone(), diversion.id);
-            let row = switch(
-                &t("Call Diversion"),
-                &describe(diversion),
-                diversion.enabled,
-                move |on| {
-                    app.change_basics(
-                        |b| b.diversions[at].enabled = on,
-                        move |r| async move { r.switch_diversion(id, on).await },
-                    );
-                },
-            );
-            icon(&row, "call-outgoing-symbolic");
-            group.add(&row);
-        }
-        for (at, alarm) in basics.alarms.iter().enumerate() {
-            let (app, index) = (self.app.clone(), alarm.index);
-            let title = if alarm.name.is_empty() {
-                t("Wake-up Call")
-            } else {
-                alarm.name.clone()
-            };
-            let row = switch(&title, &when(alarm), alarm.enabled, move |on| {
-                app.change_basics(
-                    |b| b.alarms[at].enabled = on,
-                    move |r| async move { r.switch_alarm(index, on).await },
-                );
-            });
-            icon(&row, "alarm-symbolic");
-            group.add(&row);
-        }
-        let any = basics.answering.len() + basics.diversions.len() + basics.alarms.len() > 0;
-        any.then_some(group)
     }
 
     fn network(&self, basics: &Basics, guest: Option<&Network>) -> adw::PreferencesGroup {
