@@ -147,7 +147,7 @@ fn sum(title: &str, place: &gtk::Box) -> gtk::Label {
     let name = gtk::Label::builder()
         .label(title)
         .xalign(0.0)
-        .css_classes(["dim-label", "caption"])
+        .css_classes(["dimmed", "caption"])
         .build();
     let cell = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -293,6 +293,7 @@ impl Usage {
         let section = gio::Menu::new();
         section.append(Some(&t("Delete Records…")), Some("app.delete-record"));
         menu.append_section(None, &section);
+        rows::add_keys(&menu);
         self.menu.set_menu_model(Some(&menu));
     }
 
@@ -374,7 +375,7 @@ impl Bars {
     fn new() -> Rc<Self> {
         let label = || {
             gtk::Label::builder()
-                .css_classes(["dim-label", "caption", "numeric"])
+                .css_classes(["dimmed", "caption", "numeric"])
                 .build()
         };
         let (first, peak, last) = (label(), label(), label());

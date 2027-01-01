@@ -8,6 +8,7 @@ use gtk::gio;
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
 use crate::app::State;
+use crate::pane::Pane;
 use crate::rows;
 use crate::talks::Talks;
 use crate::text::{self, t};
@@ -21,6 +22,7 @@ pub struct Calls {
     entry: gtk::SearchEntry,
     filter: adw::ToggleGroup,
     content: adw::PreferencesPage,
+    pane: Pane,
     talks: Talks,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     calls: RefCell<Option<Vec<Call>>>,
@@ -96,13 +98,15 @@ impl Calls {
         view.add_top_bar(&header);
         view.add_top_bar(&bar);
         view.add_top_bar(&filter);
-        view.set_content(Some(&content));
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
         let this = Rc::new(Self {
             view,
             search,
             entry,
             filter,
             content,
+            pane,
             talks,
             groups: RefCell::default(),
             calls: RefCell::default(),
@@ -128,8 +132,11 @@ impl Calls {
         this
     }
 
-    pub fn update_talks(&self, state: &State) {
+    pub fn update_talks(self: &Rc<Self>, state: &State) {
         self.talks.update(state);
+        if self.groups.borrow().is_empty() {
+            self.fill();
+        }
     }
 
     pub fn update_archive(&self, filled: bool) {
@@ -140,6 +147,7 @@ impl Calls {
             section.append(Some(&t("Delete Archive…")), Some("app.delete-archive"));
             menu.append_section(None, &section);
         }
+        rows::add_keys(&menu);
         self.menu.set_menu_model(Some(&menu));
     }
 
@@ -182,14 +190,21 @@ impl Calls {
         let mut groups = Vec::new();
         let calls = self.calls.borrow();
         let mut found = calls.iter().flatten().filter(|c| self.wanted(c)).peekable();
-        if found.peek().is_none() {
-            let group = adw::PreferencesGroup::new();
-            group.add(&rows::placeholder(&if calls.is_none() {
-                t("Loading…")
-            } else {
-                t("No calls found")
-            }));
-            groups.push(group);
+        if found.peek().is_some() || self.talks.group.is_visible() {
+            self.pane.content();
+        } else if calls.is_none() {
+            self.pane.loading();
+        } else if !self.entry.text().is_empty() {
+            self.pane.not_found();
+        } else {
+            let (icon, title) = match self.filter.active_name().as_deref() {
+                Some("missed") => ("call-missed-symbolic", t("No Missed Calls")),
+                Some("incoming") => ("call-incoming-symbolic", t("No Incoming Calls")),
+                Some("outgoing") => ("call-outgoing-symbolic", t("No Outgoing Calls")),
+                _ => ("call-start-symbolic", t("No Calls")),
+            };
+            self.pane
+                .empty(icon, &title, &t("Calls of all phones appear here"), None);
         }
         let mut last = None;
         for call in found.by_ref().take(self.limit.get()) {

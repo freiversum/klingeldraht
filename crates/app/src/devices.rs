@@ -10,6 +10,7 @@ use klingeldraht_core::mesh::Mesh;
 use klingeldraht_core::wlan::Band;
 
 use crate::app::State;
+use crate::pane::Pane;
 use crate::text::{self, fill, t};
 use crate::{rows, wifi};
 
@@ -51,6 +52,7 @@ pub struct Devices {
     entry: gtk::SearchEntry,
     switch: adw::ToggleGroup,
     content: adw::PreferencesPage,
+    pane: Pane,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     shown: RefCell<Vec<Shown>>,
     hosts: RefCell<Option<Vec<Host>>>,
@@ -140,13 +142,15 @@ impl Devices {
         view.add_top_bar(&header);
         view.add_top_bar(&bar);
         view.add_top_bar(&switch);
-        view.set_content(Some(&content));
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
         let this = Rc::new(Self {
             view,
             search,
             entry,
             switch,
             content,
+            pane,
             groups: RefCell::default(),
             shown: RefCell::default(),
             hosts: RefCell::default(),
@@ -316,16 +320,19 @@ impl Devices {
                 rows,
             });
         }
-        if groups.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            group.add(&rows::placeholder(&if self.hosts.borrow().is_some() {
-                t("No devices found")
-            } else if self.failed.get() {
-                t("The router does not show its devices")
-            } else {
-                t("Loading…")
-            }));
-            groups.push(group);
+        if !groups.is_empty() {
+            self.pane.content();
+        } else if self.hosts.borrow().is_some() {
+            self.pane.not_found();
+        } else if self.failed.get() {
+            self.pane.empty(
+                "network-offline-symbolic",
+                &t("No Devices"),
+                &t("The router does not show its devices"),
+                Some(&rows::retry_button()),
+            );
+        } else {
+            self.pane.loading();
         }
         for group in &groups {
             self.content.add(group);
@@ -385,7 +392,7 @@ impl Row {
             "network-offline-symbolic"
         }));
         let speed = gtk::Label::builder()
-            .css_classes(["dim-label", "numeric"])
+            .css_classes(["dimmed", "numeric"])
             .build();
         row.add_suffix(&speed);
         if let Some(mac) = &head.page {
@@ -425,7 +432,7 @@ impl Row {
         }
         row.add_prefix(&image);
         let speed = gtk::Label::builder()
-            .css_classes(["dim-label", "numeric"])
+            .css_classes(["dimmed", "numeric"])
             .build();
         row.add_suffix(&speed);
         if let (false, Some(mac)) = (host.vpn, &host.mac) {

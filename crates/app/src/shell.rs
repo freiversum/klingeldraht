@@ -16,6 +16,7 @@ use crate::fax::{Faxes, Job};
 use crate::home::Home;
 use crate::internet;
 use crate::messages::Messages;
+use crate::rows;
 use crate::text::t;
 use crate::wifi::Wifi;
 
@@ -128,13 +129,14 @@ impl Shell {
         let menu = gio::Menu::new();
         let first = gio::Menu::new();
         first.append(Some(&t("Refresh")), Some("app.refresh"));
+        first.append(Some(&t("Disconnect from Router…")), Some("app.forget"));
         menu.append_section(None, &first);
         let last = gio::Menu::new();
         last.append(Some(&t("Preferences")), Some("app.preferences"));
-        last.append(Some(&t("Disconnect from Router…")), Some("app.forget"));
+        last.append(Some(&t("Keyboard Shortcuts")), Some("app.shortcuts"));
         last.append(Some(&t("About Klingeldraht")), Some("app.about"));
-        last.append(Some(&t("Quit")), Some("app.quit"));
         menu.append_section(None, &last);
+        rows::add_keys(&menu);
         let header = adw::HeaderBar::new();
         header.pack_end(
             &gtk::MenuButton::builder()

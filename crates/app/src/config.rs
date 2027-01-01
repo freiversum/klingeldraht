@@ -91,6 +91,32 @@ fn link(
     row
 }
 
+/// Something that happens here, not on another page.
+fn command(
+    symbol: &str,
+    title: &str,
+    subtitle: &str,
+    label: &str,
+    run: impl Fn(&Rc<App>) + 'static,
+    app: &Rc<App>,
+) -> adw::ActionRow {
+    let button = gtk::Button::builder()
+        .label(label)
+        .valign(gtk::Align::Center)
+        .build();
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .activatable_widget(&button)
+        .use_markup(false)
+        .build();
+    icon(&row, symbol);
+    row.add_suffix(&button);
+    let app = app.clone();
+    button.connect_clicked(move |_| run(&app));
+    row
+}
+
 impl Page {
     pub fn new(app: &Rc<App>) -> Self {
         let content = adw::PreferencesPage::new();
@@ -133,11 +159,11 @@ impl Page {
             }
             None => {
                 let group = adw::PreferencesGroup::new();
-                group.add(&rows::placeholder(&if shown.failed {
-                    t("The router does not show its settings")
+                group.add(&if shown.failed {
+                    rows::placeholder(&t("The router does not show its settings"))
                 } else {
-                    t("Loading…")
-                }));
+                    rows::loading()
+                });
                 groups.push(group);
             }
         }
@@ -289,7 +315,7 @@ impl Page {
     fn elsewhere(&self) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
             .title(t("Only in the Interface of the Router"))
-            .description(t("The router offers no way for apps to change these."))
+            .description(t("The router offers no way for apps to change these"))
             .build();
         for (symbol, title, subtitle, page) in [
             (
@@ -311,13 +337,17 @@ impl Page {
                 "backup/import",
             ),
         ] {
-            group.add(&link(
-                symbol,
-                &title,
-                &subtitle,
-                move |app| app.open_router(page),
-                &self.app,
-            ));
+            let row = adw::ActionRow::builder()
+                .title(title)
+                .subtitle(subtitle)
+                .activatable(true)
+                .action_name("app.open-router")
+                .action_target(&page.to_variant())
+                .use_markup(false)
+                .build();
+            icon(&row, symbol);
+            row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
+            group.add(&row);
         }
         group
     }
@@ -328,7 +358,7 @@ impl Page {
         if !shown.unlocked {
             group.add(&link(
                 "changes-prevent-symbolic",
-                &t("Unlock…"),
+                &t("Unlock"),
                 &t("Updates, network, port forwardings, event log, backup and restart"),
                 unlock,
                 app,
@@ -346,11 +376,11 @@ impl Page {
         });
         group.set_header_suffix(Some(&lock));
         let Some(system) = &shown.system else {
-            group.add(&rows::placeholder(&if shown.system_failed {
-                t("The router does not show its settings")
+            group.add(&if shown.system_failed {
+                rows::placeholder(&t("The router does not show its settings"))
             } else {
-                t("Loading…")
-            }));
+                rows::loading()
+            });
             return group;
         };
         self.add_firmware(&group, system);
@@ -409,15 +439,16 @@ impl Page {
         ));
         group.add(&link(
             "document-save-symbolic",
-            &t("Back Up Settings…"),
+            &t("Back Up Settings"),
             &t("As an encrypted file"),
             backup,
             app,
         ));
-        group.add(&link(
+        group.add(&command(
             "view-refresh-symbolic",
-            &t("Reconnect to the Internet…"),
+            &t("Internet Connection"),
             &t("Most providers assign a new address"),
+            &t("Reconnect…"),
             |app| {
                 let this = app.clone();
                 app.ask(
@@ -433,10 +464,11 @@ impl Page {
             },
             app,
         ));
-        group.add(&link(
+        group.add(&command(
             "system-reboot-symbolic",
-            &t("Restart Router…"),
-            "",
+            &t("Router"),
+            &t("Takes a few minutes"),
+            &t("Restart…"),
             |app| {
                 let this = app.clone();
                 app.ask(
@@ -484,10 +516,11 @@ impl Page {
         });
         group.add(&row);
         if let Some(version) = &firmware.available {
-            group.add(&link(
+            group.add(&command(
                 "folder-download-symbolic",
-                &fill(&t("Install FRITZ!OS {}…"), version),
+                &fill("FRITZ!OS {}", version),
                 &t("A new version is available"),
+                &t("Install…"),
                 |app| {
                     let this = app.clone();
                     app.ask(
@@ -504,10 +537,11 @@ impl Page {
                 &self.app,
             ));
         } else {
-            group.add(&link(
+            group.add(&command(
                 "folder-download-symbolic",
-                &t("Search for Updates"),
-                "",
+                &t("Updates"),
+                &t("No new version known"),
+                &t("Search"),
                 search_update,
                 &self.app,
             ));
@@ -650,9 +684,11 @@ pub struct Form {
 
 impl Form {
     pub fn new(title: &str, save: &str, groups: &[&adw::PreferencesGroup]) -> Rc<Self> {
-        let cancel = gtk::Button::with_label(&t("Cancel"));
+        let mut taken = Vec::new();
+        let cancel = gtk::Button::with_mnemonic(&text::with_key(&t("Cancel"), &mut taken));
         let save = gtk::Button::builder()
-            .label(save)
+            .label(text::with_key(save, &mut taken))
+            .use_underline(true)
             .css_classes(["suggested-action"])
             .build();
         let header = adw::HeaderBar::builder()
@@ -952,12 +988,12 @@ fn guest_form(app: &Rc<App>, guest: Network, old: Option<String>) {
         &if unlocked {
             String::new()
         } else {
-            t("Unlock “System” first to change the name.")
+            t("Unlock “System” first to change the name")
         },
         &[name.upcast_ref()],
     );
     let passwords = group(
-        &t("Guests have to enter the new password on their devices."),
+        &t("Guests have to enter the new password on their devices"),
         &[password.upcast_ref()],
     );
     passwords.set_visible(old.is_some());
@@ -965,13 +1001,13 @@ fn guest_form(app: &Rc<App>, guest: Network, old: Option<String>) {
     form.open(app, move |app, form| {
         let (new_name, new) = (name.text().to_string(), password.text().to_string());
         if !(1..=32).contains(&new_name.len()) {
-            form.complain(&t("The name needs 1 to 32 characters."));
+            form.complain(&t("The name needs 1 to 32 characters"));
             return;
         }
         let printable = new.bytes().all(|b| (b' '..=b'~').contains(&b));
         if old.is_some() && !((8..=63).contains(&new.len()) && printable) {
             form.complain(&t(
-                "The password needs 8 to 63 characters, without umlauts and the like.",
+                "The password needs 8 to 63 characters, without umlauts and the like",
             ));
             return;
         }
@@ -1012,7 +1048,7 @@ pub fn rename_device(app: &Rc<App>, mac: String, old: &str) {
     form.open(app, move |app, form| {
         let (mac, new) = (mac.clone(), name.text().trim().to_owned());
         if !(1..=64).contains(&new.chars().count()) {
-            form.complain(&t("The name needs 1 to 64 characters."));
+            form.complain(&t("The name needs 1 to 64 characters"));
             return;
         }
         form.busy(true);
@@ -1036,7 +1072,7 @@ fn edit_time(app: &Rc<App>, first: &str, second: &str) {
         &t("Time Servers"),
         &t("Save"),
         &[&group(
-            &t("The router sets its clock by them."),
+            &t("The router sets its clock by them"),
             &[first.upcast_ref(), second.upcast_ref()],
         )],
     );
@@ -1048,7 +1084,7 @@ fn edit_time(app: &Rc<App>, first: &str, second: &str) {
                 .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | ':'))
         };
         if first.is_empty() || !valid(&first) || !valid(&second) {
-            form.complain(&t("Enter a server name, for example ntp.example.org."));
+            form.complain(&t("Enter a server name, for example ntp.example.org"));
             return;
         }
         form.change(app, t("Time servers saved"), move |r| async move {
@@ -1074,13 +1110,13 @@ fn edit_dhcp(app: &Rc<App>, old: Dhcp) {
         &t("Home Network"),
         &t("Save"),
         &[&group(
-            &t("The router assigns addresses to devices in the home network (DHCP)."),
+            &t("The router assigns addresses to devices in the home network (DHCP)"),
             &[on.upcast_ref(), first.upcast_ref(), last.upcast_ref()],
         )],
     );
     form.open(app, move |app, form| {
         let (Ok(from), Ok(to)) = (first.text().trim().parse(), last.text().trim().parse()) else {
-            form.complain(&t("Enter addresses like 192.168.178.20."));
+            form.complain(&t("Enter addresses like 192.168.178.20"));
             return;
         };
         let new = Dhcp {
@@ -1091,9 +1127,9 @@ fn edit_dhcp(app: &Rc<App>, old: Dhcp) {
         };
         if let Err(wrong) = new.check() {
             form.complain(&match wrong {
-                BadRange::Outside => t("The addresses are not in the home network."),
-                BadRange::Reversed => t("The first address comes after the last one."),
-                BadRange::Router => t("The address of the router lies in this range."),
+                BadRange::Outside => t("The addresses are not in the home network"),
+                BadRange::Reversed => t("The first address comes after the last one"),
+                BadRange::Router => t("The address of the router lies in this range"),
             });
             return;
         }
@@ -1118,7 +1154,7 @@ fn edit_storage(app: &Rc<App>, old: Storage) {
         &t("Network Storage"),
         &t("Save"),
         &[&group(
-            &t("Devices in the home network reach the storage of the router this way."),
+            &t("Devices in the home network reach the storage of the router this way"),
             &[smb.upcast_ref(), ftp.upcast_ref()],
         )],
     );
@@ -1185,15 +1221,15 @@ fn add_forwarding(app: &Rc<App>) {
         let port = |row: &adw::EntryRow| row.text().trim().parse::<u16>().ok().filter(|p| *p > 0);
         let name = name.text().trim().to_owned();
         let Some((_, address)) = devices.get(device.selected() as usize) else {
-            form.complain(&t("Choose a device."));
+            form.complain(&t("Choose a device"));
             return;
         };
         if name.is_empty() {
-            form.complain(&t("Enter a name."));
+            form.complain(&t("Enter a name"));
             return;
         }
         let Some(from) = port(&outside) else {
-            form.complain(&t("Enter a port from 1 to 65535."));
+            form.complain(&t("Enter a port from 1 to 65535"));
             return;
         };
         // Mostly the same, so an empty field is enough.
@@ -1203,7 +1239,7 @@ fn add_forwarding(app: &Rc<App>) {
             port(&inside)
         };
         let Some(to) = to else {
-            form.complain(&t("Enter a port from 1 to 65535."));
+            form.complain(&t("Enter a port from 1 to 65535"));
             return;
         };
         let udp = protocol.selected() == 1;
@@ -1215,7 +1251,7 @@ fn add_forwarding(app: &Rc<App>) {
             .and_then(|s| s.forwardings.as_ref())
             .is_some_and(|l| l.iter().any(|f| f.outside == from && f.udp == udp));
         if taken {
-            form.complain(&t("This port is already forwarded."));
+            form.complain(&t("This port is already forwarded"));
             return;
         }
         let entry = Forwarding {
@@ -1256,11 +1292,11 @@ fn backup(app: &Rc<App>) {
     form.open(app, move |app, form| {
         let secret = password.text().to_string();
         if secret.is_empty() {
-            form.complain(&t("Enter a password."));
+            form.complain(&t("Enter a password"));
             return;
         }
         if secret != again.text() {
-            form.complain(&t("The passwords differ."));
+            form.complain(&t("The passwords differ"));
             return;
         }
         let today = chrono::Local::now().format("%Y-%m-%d");

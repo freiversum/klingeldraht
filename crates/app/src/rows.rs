@@ -8,7 +8,7 @@ use chrono::{Local, NaiveDate, NaiveDateTime};
 use gtk::{gio, glib};
 use klingeldraht_core::calls::{Call, Kind, Medium};
 
-use crate::text::{fill, t};
+use crate::text::{self, fill, t};
 
 pub fn clear(page: &adw::PreferencesPage, groups: Vec<adw::PreferencesGroup>) {
     for group in groups {
@@ -26,17 +26,56 @@ pub fn router_button(page: &str) -> gtk::Button {
         .build()
 }
 
+pub fn retry_button() -> gtk::Button {
+    gtk::Button::builder()
+        .label(t("Try Again"))
+        .action_name("app.refresh")
+        .build()
+}
+
 /// The pages are those of FRITZ!OS 8. The login page passes the target on, a
 /// version that does not know it shows its overview instead.
 pub fn page_address(host: &str, page: &str) -> String {
     format!("http://{host}/?forward=/{page}")
 }
 
+/// For a part of a page with nothing in it. A whole page has a `Pane`.
 pub fn placeholder(text: &str) -> adw::ActionRow {
     adw::ActionRow::builder()
         .title(text)
-        .css_classes(["dim-label"])
+        .css_classes(["dimmed"])
         .build()
+}
+
+pub fn loading() -> adw::ActionRow {
+    let row = placeholder(&t("Loading…"));
+    row.add_prefix(&adw::Spinner::new());
+    row
+}
+
+/// Gives every item an access key, for German other ones than for English.
+pub fn add_keys(menu: &gio::Menu) {
+    fn walk(menu: &gio::Menu, taken: &mut Vec<char>) {
+        for at in 0..menu.n_items() {
+            if let Some(section) = menu.item_link(at, gio::MENU_LINK_SECTION) {
+                if let Ok(section) = section.downcast() {
+                    walk(&section, taken);
+                }
+                continue;
+            }
+            let label = menu
+                .item_attribute_value(at, gio::MENU_ATTRIBUTE_LABEL, None)
+                .and_then(|l| l.get::<String>());
+            // Once is enough for menus that are filled again.
+            if let Some(label) = label.filter(|l| !l.contains('_')) {
+                let item = gio::MenuItem::from_model(menu, at);
+                item.set_label(Some(&text::with_key(&label, taken)));
+                menu.remove(at);
+                menu.insert_item(at, &item);
+            }
+        }
+    }
+    walk(menu, &mut Vec::new());
 }
 
 pub fn search_button() -> gtk::ToggleButton {
@@ -146,6 +185,7 @@ pub fn item(label: &str, action: &str, target: &glib::Variant) -> gio::MenuItem 
 }
 
 pub fn menu_button(menu: &gio::Menu) -> gtk::MenuButton {
+    add_keys(menu);
     gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(t("More"))

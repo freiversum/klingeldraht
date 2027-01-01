@@ -134,7 +134,7 @@ impl Talks {
                 label.set_label(&clock(since));
                 times.push((label.clone(), since));
             } else {
-                label.add_css_class("dim-label");
+                label.add_css_class("dimmed");
                 label.set_label(&t("Dialing…"));
             }
             row.add_suffix(&label);

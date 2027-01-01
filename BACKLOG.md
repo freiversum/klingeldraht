@@ -48,6 +48,8 @@ So far only tested against the pretend router:
 - [ ] Confirmation on the router (two-factor), needs SOAP headers in `tr064`
 - [ ] Send faxes over SIP where CAPI does not work
 - [ ] Version 0.1, once the open checks for telephony are done
+- [ ] AppStream metadata, for the release
+- [ ] Access keys in the dialogs for fax, VPN and phone setup
 - [ ] Packages: AUR, Flatpak (autostart through the background portal)
 - [ ] GitHub presentation: social preview image
 - [ ] Warn of spam calls (PhoneBlock), smart home devices: postponed

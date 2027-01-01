@@ -112,7 +112,7 @@ impl Page {
             "network-transmit-receive-symbolic",
         ));
         let limit = gtk::Label::builder()
-            .css_classes(["dim-label", "numeric"])
+            .css_classes(["dimmed", "numeric"])
             .justify(gtk::Justification::Right)
             .build();
         state.add_suffix(&limit);
@@ -431,8 +431,8 @@ impl Graph {
                 .build()
         };
         let down = label(&["accent", "heading", "numeric"]);
-        let up = label(&["dim-label", "heading", "numeric"]);
-        let peak = label(&["dim-label", "caption", "numeric"]);
+        let up = label(&["dimmed", "heading", "numeric"]);
+        let peak = label(&["dimmed", "caption", "numeric"]);
         let legend = adw::WrapBox::builder()
             .child_spacing(18)
             .line_spacing(3)

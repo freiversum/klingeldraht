@@ -82,12 +82,9 @@ impl Group {
             let app = app.clone();
             move |row| save(&app, |c| c.ring = row.is_active())
         });
-        let remove = adw::ActionRow::builder()
-            .title(t("Remove…"))
-            .subtitle(t("Deletes the phone on the router, too"))
-            .activatable(true)
-            .build();
-        remove.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let remove = adw::ButtonRow::builder().title(t("Remove Phone…")).build();
+        // Setting all classes would drop the ones of the row itself.
+        remove.add_css_class("destructive-action");
         remove.connect_activated({
             let app = app.clone();
             move |_| ask_to_remove(&app)
@@ -528,7 +525,7 @@ impl Setup {
         wait.append(
             &gtk::Label::builder()
                 .label(t("Waiting for the confirmation…"))
-                .css_classes(["dim-label"])
+                .css_classes(["dimmed"])
                 .build(),
         );
         let group = adw::PreferencesGroup::new();
@@ -598,7 +595,7 @@ impl Setup {
             &if klingeldraht_voice::cancels_echo() {
                 t("The other side hears you best with a headset. With speakers, Klingeldraht filters the echo.")
             } else {
-                t("Use a headset, or the other side hears an echo.")
+                t("Use a headset, or the other side hears an echo")
             },
         ));
         let microphone = combo(&t("Microphone"));
@@ -620,7 +617,7 @@ impl Setup {
             .label(t("Say something, the bar should move"))
             .xalign(0.0)
             .wrap(true)
-            .css_classes(["caption", "dim-label"])
+            .css_classes(["caption", "dimmed"])
             .build();
         let meter = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)

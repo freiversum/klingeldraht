@@ -114,7 +114,7 @@ pub struct Group {
     switch: adw::SwitchRow,
     icon: gtk::Image,
     scope: adw::ComboRow,
-    remove: adw::ActionRow,
+    remove: adw::ButtonRow,
     /// The rows are being set, the user does nothing.
     quiet: Rc<Cell<bool>>,
 }
@@ -175,14 +175,9 @@ impl Group {
             }
         });
 
-        let remove = adw::ActionRow::builder()
-            .title(t("Remove…"))
-            .subtitle(t(
-                "The access on the router stays until you delete it there",
-            ))
-            .activatable(true)
-            .build();
-        remove.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let remove = adw::ButtonRow::builder().title(t("Remove VPN…")).build();
+        // Setting all classes would drop the ones of the row itself.
+        remove.add_css_class("destructive-action");
         remove.connect_activated({
             let app = app.clone();
             move |_| ask_to_remove(&app)
@@ -259,7 +254,7 @@ fn ask_to_remove(app: &Rc<App>) {
     app.ask(
         &t("Remove VPN?"),
         &t(
-            "This computer can no longer reach the home network from elsewhere. To switch it on again, you need a new file from the router.",
+            "This computer can no longer reach the home network from elsewhere. To switch it on again, you need a new file from the router. The access on the router stays until you delete it there.",
         ),
         Some((&t("Remove"), adw::ResponseAppearance::Destructive)),
         run,
@@ -324,7 +319,7 @@ pub fn hero(icon: &str, title: &str, description: &str) -> adw::PreferencesGroup
             .margin_bottom(6)
             .build(),
     );
-    for (text, class) in [(title, "title-2"), (description, "dim-label")] {
+    for (text, class) in [(title, "title-2"), (description, "dimmed")] {
         content.append(
             &gtk::Label::builder()
                 .label(text)

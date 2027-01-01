@@ -154,7 +154,7 @@ impl Home {
             Some(e) => {
                 self.banner.set_title(&match e {
                     klingeldraht_core::Error::WrongCredentials => {
-                        t("The router no longer accepts the login of Klingeldraht.")
+                        t("The router no longer accepts the login of Klingeldraht")
                     }
                     e => text::error(e),
                 });
@@ -163,7 +163,7 @@ impl Home {
             }
             None => {
                 self.banner.set_title(&t(
-                    "Calls are not reported, the call monitor of the router is off.",
+                    "Calls are not reported, the call monitor of the router is off",
                 ));
                 self.banner.set_button_label(Some(&t("Switch On…")));
             }
@@ -175,10 +175,13 @@ impl Home {
             return;
         }
         let Some(data) = &state.data else {
-            self.calls.show(vec![rows::placeholder(&t("Loading…"))]);
+            // The banner says why there is nothing.
+            self.calls.group.set_visible(state.error.is_none());
+            self.calls.show(vec![rows::loading()]);
             self.messages.group.set_visible(false);
             return;
         };
+        self.calls.group.set_visible(true);
         let calls: Vec<_> = data
             .calls
             .iter()

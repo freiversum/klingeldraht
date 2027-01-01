@@ -181,7 +181,7 @@ pub fn open(app: &Rc<App>, draft: Draft, preset: Option<Preset>) {
     busy.add_named(&preview, Some("page"));
     busy.set_visible_child_name("wait");
     let about = gtk::Label::builder()
-        .css_classes(["dim-label"])
+        .css_classes(["dimmed"])
         .label(&draft.title)
         .ellipsize(gtk::pango::EllipsizeMode::Middle)
         .margin_top(12)
@@ -392,7 +392,7 @@ impl Compose {
                 .margin_top(6)
                 .margin_bottom(6)
                 .build();
-            for (text, class) in [(contact.name.as_str(), None), (*number, Some("dim-label"))] {
+            for (text, class) in [(contact.name.as_str(), None), (*number, Some("dimmed"))] {
                 let label = gtk::Label::builder()
                     .label(text)
                     .xalign(0.0)

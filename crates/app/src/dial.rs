@@ -332,10 +332,10 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
             }
         }
         let Some((number, name)) = target else {
-            return form.complain(&t("Enter a number or pick one from the phone book."));
+            return form.complain(&t("Enter a number or pick one from the phone book"));
         };
         let Some(chosen) = phone.chosen() else {
-            return form.complain(&t("Choose the phone that rings."));
+            return form.complain(&t("Choose the phone that rings"));
         };
         remember(app, &chosen);
         let chosen = match chosen {
@@ -365,10 +365,10 @@ pub fn open(app: &Rc<App>, number: &str, name: Option<&str>) {
 pub fn ask(app: &Rc<App>, number: String, name: String) {
     if app.phone.is_ready() && settings::computer().dial {
         let this = app.clone();
-        return app.ask(
+        return app.offer(
             &fill(&t("Call {}?"), &name),
             &fill(&t("This computer dials {}."), &number),
-            Some((&t("Call"), adw::ResponseAppearance::Suggested)),
+            &t("Call"),
             move || {
                 let name = Some(name.clone()).filter(|n| *n != number);
                 phone::dial(&this, number.clone(), name);
@@ -396,17 +396,12 @@ pub fn ask(app: &Rc<App>, number: String, name: String) {
                     number,
                     phone,
                 };
-                app.ask(
-                    &heading,
-                    &body,
-                    Some((&t("Call"), adw::ResponseAppearance::Suggested)),
-                    move || {
-                        this.place_call(dialing.clone(), false, |app, result| match result {
-                            Ok(()) => app.toast(&t("Pick up the phone")),
-                            Err(e) => app.toast(&text::error(&e)),
-                        });
-                    },
-                );
+                app.offer(&heading, &body, &t("Call"), move || {
+                    this.place_call(dialing.clone(), false, |app, result| match result {
+                        Ok(()) => app.toast(&t("Pick up the phone")),
+                        Err(e) => app.toast(&text::error(&e)),
+                    });
+                });
             }
         },
     );

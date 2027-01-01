@@ -12,6 +12,7 @@ use klingeldraht_fax::document::{self, Unreadable};
 use klingeldraht_fax::{Failure, Progress};
 
 use crate::app::{App, spawn};
+use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, fill, t};
 
@@ -26,7 +27,7 @@ pub struct Job {
 impl Job {
     pub fn state(&self) -> String {
         match self.step {
-            Progress::Dialling => t("Dialling…"),
+            Progress::Dialling => t("Dialing…"),
             Progress::Connected => t("Connecting…"),
             Progress::Page { page, .. } => self.page(page),
             Progress::Pages(sent) => self.page((sent + 1).min(self.pages)),
@@ -82,7 +83,7 @@ pub fn failure(failure: &Failure) -> String {
 
 pub fn unreadable(error: &Unreadable) -> String {
     match error {
-        Unreadable::NoGhostscript => t("Ghostscript is missing, faxes need it."),
+        Unreadable::NoGhostscript => t("Ghostscript is missing, faxes need it"),
         Unreadable::Document(e) => {
             eprintln!("klingeldraht: document: {e}");
             t("The document cannot be read")
@@ -104,6 +105,9 @@ pub struct Faxes {
     job_row: adw::ActionRow,
     bar: gtk::ProgressBar,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
+    pane: Pane,
+    /// Before, the list is not known.
+    known: Cell<bool>,
 }
 
 impl Faxes {
@@ -139,20 +143,37 @@ impl Faxes {
 
         let view = adw::ToolbarView::new();
         view.add_top_bar(&header);
-        view.set_content(Some(&content));
-        let this = Self {
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
+        pane.loading();
+        Self {
             view,
             content,
             job,
             job_row,
             bar,
             groups: RefCell::default(),
-        };
-        this.show(vec![list(
-            &t("Received"),
-            vec![rows::placeholder(&t("Loading…"))],
-        )]);
-        this
+            pane,
+            known: Cell::default(),
+        }
+    }
+
+    fn choose(&self) {
+        if self.job.is_visible() || !self.groups.borrow().is_empty() {
+            self.pane.content();
+        } else if self.known.get() {
+            self.pane.empty(
+                "printer-symbolic",
+                &t("No Faxes"),
+                &t("Received and sent faxes appear here"),
+                Some(
+                    &gtk::Button::builder()
+                        .label(t("Send Fax…"))
+                        .action_name("app.new-fax")
+                        .build(),
+                ),
+            );
+        }
     }
 
     pub fn update_job(&self, job: Option<&Job>) {
@@ -162,6 +183,7 @@ impl Faxes {
             self.job_row.set_subtitle(&job.state());
             self.bar.set_fraction(job.fraction());
         }
+        self.choose();
     }
 
     fn show(&self, groups: Vec<adw::PreferencesGroup>) {
@@ -186,7 +208,6 @@ impl Faxes {
                 ))
                 .build();
             hint.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
-            hint.add_suffix(&rows::router_button("fax/settings"));
             hint.add_suffix(
                 &gtk::Button::builder()
                     .icon_name("window-close-symbolic")
@@ -196,16 +217,25 @@ impl Faxes {
                     .action_name("app.close-fax-hint")
                     .build(),
             );
-            groups.push(list("", vec![hint]));
+            let group = list("", vec![hint]);
+            // Below, a narrow window has no room for both.
+            group.add(
+                &adw::ButtonRow::builder()
+                    .title(t("Open Router"))
+                    .end_icon_name("adw-external-link-symbolic")
+                    .action_name("app.open-router")
+                    .action_target(&"fax/settings".to_variant())
+                    .build(),
+            );
+            groups.push(group);
         }
-        let mut list_received: Vec<_> = received
+        let list_received: Vec<_> = received
             .iter()
             .map(|c| received_row(c, archive.is_new(c)))
             .collect();
-        if list_received.is_empty() {
-            list_received.push(rows::placeholder(&t("No faxes yet")));
+        if !list_received.is_empty() {
+            groups.push(list(&t("Received"), list_received));
         }
-        groups.push(list(&t("Received"), list_received));
 
         let mut sent: Vec<_> = archive
             .sent()
@@ -224,6 +254,8 @@ impl Faxes {
             groups.push(list(&t("Sent"), sent));
         }
         self.show(groups);
+        self.known.set(true);
+        self.choose();
     }
 }
 
@@ -485,7 +517,7 @@ impl Reader {
                 self.pages.append(
                     &gtk::Label::builder()
                         .label(&number)
-                        .css_classes(["dim-label", "caption"])
+                        .css_classes(["dimmed", "caption"])
                         .margin_bottom(12)
                         .build(),
                 );

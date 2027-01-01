@@ -10,6 +10,7 @@ use klingeldraht_core::phonebook::{Book, Contact, Number};
 use crate::app::App;
 use crate::books;
 use crate::config::{self, Form};
+use crate::pane::Pane;
 use crate::rows;
 use crate::text::{fill, t};
 
@@ -29,6 +30,7 @@ pub struct Contacts {
     filling: Cell<bool>,
     menu: gtk::MenuButton,
     content: adw::PreferencesPage,
+    pane: Pane,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     lists: RefCell<Option<Lists>>,
 }
@@ -64,7 +66,8 @@ impl Contacts {
         view.add_top_bar(&header);
         view.add_top_bar(&bar);
         view.add_top_bar(&switch);
-        view.set_content(Some(&content));
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
         let this = Rc::new(Self {
             view,
             search,
@@ -73,6 +76,7 @@ impl Contacts {
             filling: Cell::default(),
             menu,
             content,
+            pane,
             groups: RefCell::default(),
             lists: RefCell::default(),
         });
@@ -145,6 +149,7 @@ impl Contacts {
             section.append(Some(&t("Delete Phone Book…")), Some("app.delete-book"));
         }
         menu.append_section(None, &section);
+        rows::add_keys(&menu);
         self.menu.set_menu_model(Some(&menu));
     }
 
@@ -207,13 +212,28 @@ impl Contacts {
                 add_contact(&group, contact);
             }
         }
-        if empty {
-            group.add(&rows::placeholder(&match (&*lists, blocked) {
-                (None, _) => t("Loading…"),
-                _ if !needle.is_empty() => t("Nothing found"),
-                (_, true) => t("No numbers are blocked"),
-                (_, false) => t("The phone book is empty"),
-            }));
+        match (&*lists, blocked) {
+            _ if !empty => self.pane.content(),
+            (None, _) => self.pane.loading(),
+            _ if !needle.is_empty() => self.pane.not_found(),
+            (_, true) => self.pane.empty(
+                "call-stop-symbolic",
+                &t("No Blocked Numbers"),
+                &t("Block a number in the menu of a call"),
+                None,
+            ),
+            (_, false) => self.pane.empty(
+                "x-office-address-book-symbolic",
+                &t("Phone Book Is Empty"),
+                &t("All phones that use it see its contacts"),
+                Some(
+                    &gtk::Button::builder()
+                        .label(t("Add Contact…"))
+                        .action_name("app.add-contact")
+                        .action_target(&"".to_variant())
+                        .build(),
+                ),
+            ),
         }
         self.content.add(&group);
         self.groups.replace(vec![group]);
@@ -408,7 +428,7 @@ fn form(app: &Rc<App>, old: Option<Contact>, numbers: Vec<Number>) {
     if old.is_some() {
         numbers
             .group
-            .set_description(Some(&t("Empty a field to remove its number.")));
+            .set_description(Some(&t("Empty a field to remove its number")));
     }
     let form = Form::new(
         &if old.is_some() {
@@ -427,14 +447,14 @@ fn form(app: &Rc<App>, old: Option<Contact>, numbers: Vec<Number>) {
         let name = name.text().trim().to_owned();
         let numbers = numbers.get();
         if name.is_empty() {
-            return form.complain(&t("Enter a name."));
+            return form.complain(&t("Enter a name"));
         }
         let mut given = numbers.iter().filter(|n| !n.number.is_empty()).peekable();
         if given.peek().is_none() {
-            return form.complain(&t("Enter a phone number."));
+            return form.complain(&t("Enter a phone number"));
         }
         if let Some(wrong) = given.find(|n| !is_number(&n.number)) {
-            return form.complain(&fill(&t("“{}” is not a phone number."), &wrong.number));
+            return form.complain(&fill(&t("“{}” is not a phone number"), &wrong.number));
         }
         // Without a list, the router has the first one at least.
         let book = books.get(target.selected() as usize).map_or(0, |b| b.id);

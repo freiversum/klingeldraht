@@ -7,6 +7,7 @@ use adw::prelude::*;
 use klingeldraht_core::wlan::{self, Band, Network, Wps};
 
 use crate::app::{App, State};
+use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, t};
 
@@ -63,6 +64,7 @@ pub struct Wifi {
     guest_code: adw::ActionRow,
     own: adw::PreferencesGroup,
     join: adw::PreferencesGroup,
+    pane: Pane,
     rows: RefCell<Vec<adw::ActionRow>>,
     shown: RefCell<Option<Vec<Network>>>,
 }
@@ -94,7 +96,7 @@ impl Wifi {
         let guest_group = adw::PreferencesGroup::builder()
             .title(t("Guests"))
             .description(t(
-                "Guests get to the internet, but not to the devices in your home network.",
+                "Guests get to the internet, but not to the devices in your home network",
             ))
             .visible(false)
             .build();
@@ -119,8 +121,10 @@ impl Wifi {
         content.add(&join);
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&content));
-        let this = Self {
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
+        pane.loading();
+        Self {
             view,
             app: app.clone(),
             guest,
@@ -128,11 +132,10 @@ impl Wifi {
             guest_code,
             own,
             join,
+            pane,
             rows: RefCell::default(),
             shown: RefCell::default(),
-        };
-        this.show(vec![rows::placeholder(&t("Loading…"))]);
-        this
+        }
     }
 
     fn show(&self, rows: Vec<adw::ActionRow>) {
@@ -156,9 +159,12 @@ impl Wifi {
             .set_visible(guest.is_some_and(|g| g.enabled));
         let Some(networks) = networks else {
             if state.home_failed {
-                self.show(vec![rows::placeholder(&t(
-                    "The router does not show its networks",
-                ))]);
+                self.pane.empty(
+                    "network-wireless-disabled-symbolic",
+                    &t("No Networks"),
+                    &t("The router does not show its networks"),
+                    Some(&rows::retry_button()),
+                );
             }
             return;
         };
@@ -180,11 +186,18 @@ impl Wifi {
                 self.row(name, &same)
             })
             .collect();
-        self.show(if rows.is_empty() {
-            vec![rows::placeholder(&t("This router has no Wi-Fi"))]
+        self.own.set_visible(!rows.is_empty());
+        if networks.is_empty() {
+            self.pane.empty(
+                "network-wireless-disabled-symbolic",
+                &t("No Wi-Fi"),
+                &t("This router has no Wi-Fi"),
+                None,
+            );
         } else {
-            rows
-        });
+            self.pane.content();
+        }
+        self.show(rows);
     }
 
     /// One row for all bands with the same name.
@@ -228,10 +241,10 @@ pub fn join_by_button(app: &Rc<App>) {
         |app, wps| match wps {
             Ok(Wps::Off) => {
                 let this = app.clone();
-                app.ask(
+                app.offer(
                     &t("WPS Is Off"),
                     &t("The router can switch it on. It then stays on, and every start still needs a press of a button."),
-                    Some((&t("Switch On"), adw::ResponseAppearance::Suggested)),
+                    &t("Switch On"),
                     move || start_wps(&this, true),
                 );
             }
@@ -301,7 +314,7 @@ fn start_wps(app: &Rc<App>, enable: bool) {
                 Ok(Wps::TimedOut) => (
                     "dialog-warning-symbolic",
                     t("No Device Found"),
-                    t("Nobody pressed the button in time."),
+                    t("Nobody pressed the button in time"),
                 ),
                 Ok(_) => (
                     "dialog-warning-symbolic",
@@ -348,7 +361,7 @@ fn dialog(network: &Network, password: Option<String>) -> adw::Dialog {
     }
     content.append(
         &gtk::Label::builder()
-            .label(t("Scan it with the camera of a phone to join."))
+            .label(t("Scan it with the camera of a phone to join"))
             .wrap(true)
             .justify(gtk::Justification::Center)
             .build(),

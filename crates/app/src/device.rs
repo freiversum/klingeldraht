@@ -55,7 +55,7 @@ pub struct Page {
 
 fn suffix_label() -> gtk::Label {
     gtk::Label::builder()
-        .css_classes(["dim-label", "numeric"])
+        .css_classes(["dimmed", "numeric"])
         .build()
 }
 
@@ -296,6 +296,7 @@ impl Page {
                 self.menu
                     .append(Some(&t("Create Ticket…")), Some("app.ticket"));
             }
+            rows::add_keys(&self.menu);
         }
         self.host.replace(Some(host.clone()));
     }
@@ -553,9 +554,9 @@ pub fn set_blocked(state: &mut State, mac: &str, blocked: bool) {
 
 pub fn error(error: &Error) -> String {
     match error {
-        Error::Router { code: 880 } => t("The router does not allow this for this device."),
+        Error::Router { code: 880 } => t("The router does not allow this for this device"),
         Error::Router { code: 501 } => {
-            t("The router has no parental controls while it works as a bridge.")
+            t("The router has no parental controls while it works as a bridge")
         }
         Error::Changed => t("The device has another address now. Try again."),
         e => text::error(e),
@@ -572,7 +573,7 @@ fn time_row() -> (
     let today = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
-        .css_classes(["dim-label", "caption", "numeric"])
+        .css_classes(["dimmed", "caption", "numeric"])
         .build();
     let texts = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

@@ -82,7 +82,7 @@ fn round(button: &gtk::Button, icon: &str, name: &str) -> gtk::Box {
     content.append(
         &gtk::Label::builder()
             .label(name)
-            .css_classes(["caption", "dim-label"])
+            .css_classes(["caption", "dimmed"])
             .build(),
     );
     content
@@ -121,7 +121,7 @@ impl Window {
     pub fn new(app: &Rc<App>) -> Rc<Self> {
         let call: Rc<RefCell<Option<Call>>> = Rc::default();
         let avatar = adw::Avatar::new(88, None, false);
-        let (name, detail, line) = (label("title-2"), label("dim-label"), label("dim-label"));
+        let (name, detail, line) = (label("title-2"), label("dimmed"), label("dimmed"));
         let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
         avatar.set_margin_bottom(6);
         head.append(&avatar);
@@ -296,7 +296,7 @@ impl Window {
         self.detail.set_css_classes(if talks {
             &["success", "numeric", "heading"]
         } else {
-            &["dim-label"]
+            &["dimmed"]
         });
         let called = call.stage == Stage::Ringing && !call.called.is_empty();
         self.line.set_visible(called);

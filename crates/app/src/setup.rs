@@ -214,7 +214,7 @@ impl Login {
         self.router_row.set_subtitle("");
         self.spinner.set_visible(true);
         self.status.set_description(Some(&t(
-            "Klingeldraht looks for a FRITZ!Box in your home network.",
+            "Klingeldraht looks for a FRITZ!Box in your home network",
         )));
         let this = self.clone();
         glib::spawn_future_local(async move {
@@ -375,7 +375,7 @@ pub fn monitor(app: &Rc<App>, first: bool) -> adw::NavigationPage {
             t("Switch On the Call Monitor")
         });
         status.set_description(Some(&if on {
-            t("When someone calls, you see it on your desktop.")
+            t("When someone calls, you see it on your desktop")
         } else {
             t("To report calls at once, the router has to announce them in the home network. That can only be switched on with a connected phone.")
         }));

@@ -9,12 +9,14 @@ use gtk::{gio, glib};
 use klingeldraht_core::messages::{Machine, Message};
 
 use crate::app::App;
+use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, fill, t};
 
 pub struct Messages {
     pub view: adw::ToolbarView,
     content: adw::PreferencesPage,
+    pane: Pane,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     player: Rc<Player>,
 }
@@ -25,16 +27,18 @@ impl Messages {
         let player = Player::new();
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&content));
+        let pane = Pane::new(&content);
+        view.set_content(Some(&pane.view));
         view.add_bottom_bar(&player.bar);
         view.set_bottom_bar_style(adw::ToolbarStyle::RaisedBorder);
         let this = Rc::new(Self {
             view,
             content,
+            pane,
             groups: RefCell::default(),
             player,
         });
-        this.show(vec![single(rows::placeholder(&t("Loading…")))]);
+        this.pane.loading();
         this
     }
 
@@ -48,11 +52,33 @@ impl Messages {
 
     pub fn update(&self, machines: &[Machine], messages: &[Message]) {
         if machines.is_empty() {
-            let row = rows::placeholder(&t("No answering machine is set up on the router"));
-            row.add_suffix(&rows::router_button("am"));
-            self.show(vec![single(row)]);
+            self.show(Vec::new());
+            self.pane.empty(
+                "audio-input-microphone-symbolic",
+                &t("No Answering Machine"),
+                &t("Set one up in the interface of the router"),
+                Some(&rows::router_button("am")),
+            );
             return;
         }
+        if let [machine] = machines
+            && messages.is_empty()
+        {
+            self.show(Vec::new());
+            let text = if machine.enabled {
+                t("New messages appear here")
+            } else {
+                t("The answering machine is switched off")
+            };
+            self.pane.empty(
+                "audio-input-microphone-symbolic",
+                &t("No Messages"),
+                &text,
+                None,
+            );
+            return;
+        }
+        self.pane.content();
         let groups = machines
             .iter()
             .map(|machine| {
@@ -110,12 +136,6 @@ impl Messages {
     pub fn stop(&self) {
         self.player.close();
     }
-}
-
-fn single(row: adw::ActionRow) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::new();
-    group.add(&row);
-    group
 }
 
 pub fn title(message: &Message) -> String {

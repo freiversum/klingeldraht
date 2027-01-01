@@ -249,7 +249,7 @@ pub fn add(app: &Rc<App>) {
         &t("New Phone Book"),
         &t("Create"),
         &[&config::group(
-            &t("Which phones show it is set on the router."),
+            &t("Which phones show it is set on the router"),
             &[name.upcast_ref()],
         )],
     );
@@ -257,7 +257,7 @@ pub fn add(app: &Rc<App>) {
     form.open(app, move |app, form| {
         let name = name.text().trim().to_owned();
         if name.is_empty() {
-            return form.complain(&t("Enter a name."));
+            return form.complain(&t("Enter a name"));
         }
         form.busy(true);
         app.request(

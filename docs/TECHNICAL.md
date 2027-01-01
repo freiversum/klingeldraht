@@ -12,6 +12,17 @@
 | `crates/ctl` | `klingeldrahtctl`, checks the core against a real router |
 | `crates/fake-box` | A pretend router with invented data, for tests and screenshots |
 
+### Rules of the interface
+
+- A page that can be empty has a `Pane` (`pane.rs`): content, spinner after half a second,
+  or a status page. `rows::placeholder` is only for one empty part of a page.
+- A row has an arrow if it opens a page or a dialog, and a button with "…" if it asks and
+  then does something. Nothing has both.
+- `App::ask` chooses *Cancel* on Return, `App::offer` the action. Use `offer` only for what
+  harms nobody. The tests check the focus, libadwaita moves it in narrow windows.
+- `rows::add_keys` and `text::with_key` choose the access keys, translators need not.
+- Use `add_css_class` for an `AdwButtonRow`: setting all classes drops its own.
+
 ## Build and test
 
 ```bash

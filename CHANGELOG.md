@@ -55,3 +55,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - After an update, the app switches to the new version by itself while no window is
   open and nobody is calling
 - `klingeldrahtctl` to check a real router, and a pretend router for tests
+- Dialog with the keyboard shortcuts (Ctrl+?), and access keys in menus, questions and
+  forms
+- Pages without content say why, and offer what can be done about it
+
+### Changed
+
+- The interface follows the GNOME guidelines more closely: *Quit* is no longer in the
+  main menu (Ctrl+Q stays), rows either open something or have a button, removing is red,
+  links to the browser have a symbol of their own
+- Return confirms harmless questions like a call
+
+### Fixed
+
+- In a narrow window, Return chose *Delete* in questions instead of *Cancel*
+- Ctrl+F opens the search of the event log

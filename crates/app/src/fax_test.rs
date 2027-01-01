@@ -67,7 +67,7 @@ pub fn ready(state: &State) -> Result<Route, String> {
     )
     .ok_or_else(|| t("Needs two phone numbers of your own"))?;
     if glib::find_program_in_path("gs").is_none() {
-        return Err(t("Ghostscript is missing, faxes need it."));
+        return Err(t("Ghostscript is missing, faxes need it"));
     }
     match state.capi {
         Some(true) => Ok(Route {

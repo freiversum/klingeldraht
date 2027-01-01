@@ -41,22 +41,22 @@ pub fn nt(one: &str, many: &str, count: usize) -> String {
 
 pub fn error(error: &Error) -> String {
     match error {
-        Error::Unreachable(_) | Error::Io(_) => t("The router cannot be reached."),
-        Error::WrongCredentials => t("User name or password is wrong."),
-        Error::LoginRequired => t("Unlock the system settings again."),
-        Error::NotPermitted => t("This user is not allowed to change the settings of the router."),
+        Error::Unreachable(_) | Error::Io(_) => t("The router cannot be reached"),
+        Error::WrongCredentials => t("User name or password is wrong"),
+        Error::LoginRequired => t("Unlock the system settings again"),
+        Error::NotPermitted => t("This user is not allowed to change the settings of the router"),
         Error::SecondFactorRequired => {
             t("The router asks for a confirmation on the device. Klingeldraht cannot do that yet.")
         }
         Error::SecondFactorBlocked => t("The router blocks confirmations. Try again in an hour."),
         Error::SecondFactorBusy => t("Another confirmation is running. Try again in two minutes."),
         Error::CertificateChanged { .. } => {
-            t("The router presents another certificate than before.")
+            t("The router presents another certificate than before")
         }
-        Error::Unsupported(_) => t("This router does not offer a function that is needed."),
+        Error::Unsupported(_) => t("This router does not offer a function that is needed"),
         Error::Changed => t("The entry has changed on the router meanwhile. Try again."),
-        Error::Keyring(_) => t("The keyring cannot be used."),
-        Error::Router { .. } | Error::Answer(_) => t("The router gave an unexpected answer."),
+        Error::Keyring(_) => t("The keyring cannot be used"),
+        Error::Router { .. } | Error::Answer(_) => t("The router gave an unexpected answer"),
     }
 }
 
@@ -166,5 +166,52 @@ mod tests {
         ] {
             assert_eq!(cell(text), wanted);
         }
+    }
+}
+
+/// Marks the letter that activates a label together with Alt: the first one of a
+/// word if it is free, then a consonant, then any.
+pub fn with_key(label: &str, taken: &mut Vec<char>) -> String {
+    let letters: Vec<(usize, char)> = label
+        .char_indices()
+        .filter(|(_, c)| c.is_alphabetic())
+        .collect();
+    let starts = letters.iter().filter(|(at, _)| {
+        !label[..*at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+    });
+    let consonants = letters
+        .iter()
+        .filter(|(_, c)| !"aeiouäöü".contains(c.to_ascii_lowercase()));
+    let free = starts
+        .chain(consonants)
+        .chain(&letters)
+        .find(|(_, c)| !taken.contains(&lower(*c)));
+    let Some(&(at, letter)) = free else {
+        return label.to_owned();
+    };
+    taken.push(lower(letter));
+    format!("{}_{}", &label[..at], &label[at..])
+}
+
+fn lower(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::with_key;
+
+    #[test]
+    fn keys_are_unique() {
+        let mut taken = Vec::new();
+        let mut key = |label| with_key(label, &mut taken);
+        assert_eq!(key("Abbrechen"), "_Abbrechen");
+        assert_eq!(key("Anrufen"), "A_nrufen");
+        assert_eq!(key("Als neu markieren"), "Als neu _markieren");
+        assert_eq!(key("Öffnen mit …"), "_Öffnen mit …");
+        assert_eq!(key("…"), "…");
     }
 }

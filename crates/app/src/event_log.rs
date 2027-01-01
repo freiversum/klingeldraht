@@ -7,6 +7,7 @@ use adw::prelude::*;
 use klingeldraht_core::log::Entry;
 
 use crate::app::App;
+use crate::pane::Pane;
 use crate::rows;
 use crate::text::{self, t};
 
@@ -14,6 +15,7 @@ const STEP: usize = 60;
 
 struct Page {
     content: adw::PreferencesPage,
+    pane: Pane,
     entry: gtk::SearchEntry,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     entries: RefCell<Vec<Entry>>,
@@ -27,6 +29,7 @@ pub fn open(app: &Rc<App>) {
         .tooltip_text(t("Save As…"))
         .sensitive(false)
         .build();
+    app.page_search.set(Some(&search));
     let header = adw::HeaderBar::new();
     header.pack_start(&search);
     header.pack_end(&save);
@@ -35,15 +38,17 @@ pub fn open(app: &Rc<App>) {
     let (entry, bar) = rows::search_bar(&search, &view);
     view.add_top_bar(&bar);
     let content = adw::PreferencesPage::new();
-    view.set_content(Some(&content));
+    let pane = Pane::new(&content);
+    view.set_content(Some(&pane.view));
     let page = Rc::new(Page {
         content,
+        pane,
         entry,
         groups: RefCell::default(),
         entries: RefCell::default(),
         limit: Cell::new(STEP),
     });
-    page.say(&t("Loading…"));
+    page.pane.loading();
     page.entry.set_placeholder_text(Some(&t("Search")));
     page.entry.connect_search_changed({
         let page = Rc::downgrade(&page);
@@ -80,7 +85,12 @@ pub fn open(app: &Rc<App>) {
                     page.entries.replace(entries);
                     page.fill();
                 }
-                Err(e) => page.say(&text::error(&e)),
+                Err(e) => page.pane.empty(
+                    "dialog-warning-symbolic",
+                    &t("Event Log Not Available"),
+                    &text::error(&e),
+                    None,
+                ),
             }
         },
     );
@@ -93,14 +103,6 @@ pub fn open(app: &Rc<App>) {
 }
 
 impl Page {
-    fn say(&self, text: &str) {
-        rows::clear(&self.content, self.groups.take());
-        let group = adw::PreferencesGroup::new();
-        group.add(&rows::placeholder(text));
-        self.content.add(&group);
-        self.groups.replace(vec![group]);
-    }
-
     fn file(&self) -> String {
         let line = |e: &Entry| {
             let date = e.date.map(|d| d.format("%F %T  ").to_string());
@@ -116,9 +118,17 @@ impl Page {
             .iter()
             .filter(|e| e.text.to_lowercase().contains(&needle))
             .peekable();
-        if found.peek().is_none() {
-            self.say(&t("No entries found"));
-            return;
+        if found.peek().is_some() {
+            self.pane.content();
+        } else if needle.is_empty() {
+            self.pane.empty(
+                "view-list-symbolic",
+                &t("No Entries"),
+                &t("The router has noted nothing so far"),
+                None,
+            );
+        } else {
+            self.pane.not_found();
         }
         rows::clear(&self.content, self.groups.take());
         let mut groups: Vec<adw::PreferencesGroup> = Vec::new();

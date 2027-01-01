@@ -36,6 +36,7 @@ use crate::music::Music;
 use crate::phone::{self, Phone};
 use crate::preferences::Preferences;
 use crate::shell::{self, Shell};
+use crate::shortcuts;
 use crate::text::{self, fill, t};
 use crate::usage;
 use crate::vpn::{self, Vpn};
@@ -210,6 +211,8 @@ pub struct App {
     window: RefCell<Option<Window>>,
     /// Called on every change of the state, while the setup shows it.
     pub on_monitor: RefCell<Option<OnMonitor>>,
+    /// Opens the search of the page above the others.
+    pub page_search: glib::WeakRef<gtk::ToggleButton>,
     commands: RefCell<Option<mpsc::Sender<Command>>>,
     access: RefCell<Option<Access>>,
     full: RefCell<Option<Full>>,
@@ -272,6 +275,7 @@ impl App {
             state: RefCell::default(),
             window: RefCell::default(),
             on_monitor: RefCell::default(),
+            page_search: glib::WeakRef::default(),
             commands: RefCell::default(),
             access: RefCell::default(),
             full: RefCell::default(),
@@ -377,6 +381,12 @@ impl App {
                 move |_: &adw::Application, _, _| app.about()
             })
             .build();
+        let shortcuts = gio::ActionEntry::builder("shortcuts")
+            .activate({
+                let app = self.clone();
+                move |_: &adw::Application, _, _| app.present(shortcuts::dialog().upcast_ref())
+            })
+            .build();
         let show = gio::ActionEntry::builder("show")
             .activate({
                 let app = self.clone();
@@ -401,7 +411,7 @@ impl App {
             })
             .build();
         self.application
-            .add_action_entries([quit, about, show, copy, forget]);
+            .add_action_entries([quit, about, shortcuts, show, copy, forget]);
         self.add_router_actions();
         #[cfg(debug_assertions)]
         {
@@ -431,6 +441,8 @@ impl App {
             .set_accels_for_action("app.preferences", &["<primary>comma"]);
         self.application
             .set_accels_for_action("app.search", &["<primary>f"]);
+        self.application
+            .set_accels_for_action("app.shortcuts", &["<primary>question"]);
         self.application
             .set_accels_for_action("app.quit", &["<primary>q"]);
         self.application
@@ -1913,7 +1925,7 @@ impl App {
             .default_width(860)
             .default_height(700)
             .width_request(360)
-            .height_request(360)
+            .height_request(294)
             .content(&toasts)
             .build();
         let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -2179,7 +2191,11 @@ impl App {
                 }
             }),
             entry("search", None, |app, _| {
-                if let Some(window) = &*app.window.borrow() {
+                if let Some(button) = app.page_search.upgrade().filter(|b| b.is_mapped()) {
+                    button.set_active(true);
+                } else if let Some(window) = &*app.window.borrow()
+                    && window.navigation.visible_page().as_ref() == Some(&window.shell.page)
+                {
                     window.shell.search();
                 }
             }),
@@ -2355,17 +2371,45 @@ impl App {
         yes: Option<(&str, adw::ResponseAppearance)>,
         run: impl Fn() + 'static,
     ) {
+        self.question(heading, body, yes, run, "cancel");
+    }
+
+    /// Like [`ask`](Self::ask), for something harmless that Return may start.
+    pub fn offer(&self, heading: &str, body: &str, yes: &str, run: impl Fn() + 'static) {
+        let yes = Some((yes, adw::ResponseAppearance::Suggested));
+        self.question(heading, body, yes, run, "yes");
+    }
+
+    fn question(
+        &self,
+        heading: &str,
+        body: &str,
+        yes: Option<(&str, adw::ResponseAppearance)>,
+        run: impl Fn() + 'static,
+        default: &str,
+    ) {
+        let mut taken = Vec::new();
         let dialog = adw::AlertDialog::new(Some(heading), Some(body));
         if let Some((label, appearance)) = yes {
-            dialog.add_response("cancel", &t("Cancel"));
-            dialog.add_response("yes", label);
+            dialog.add_response("cancel", &text::with_key(&t("Cancel"), &mut taken));
+            dialog.add_response("yes", &text::with_key(label, &mut taken));
             dialog.set_response_appearance("yes", appearance);
             dialog.connect_response(Some("yes"), move |_, _| run());
         } else {
-            dialog.add_response("cancel", &t("Close"));
+            dialog.add_response("cancel", &text::with_key(&t("Close"), &mut taken));
         }
         dialog.set_close_response("cancel");
-        dialog.set_default_response(Some("cancel"));
+        dialog.set_default_response(Some(default));
+        // In a narrow window, libadwaita gives the focus to the last button. Return
+        // would then delete.
+        dialog.connect_map(|dialog| {
+            let dialog = dialog.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(button) = dialog.upgrade().and_then(|d| d.default_widget()) {
+                    button.grab_focus();
+                }
+            });
+        });
         let window = self.window.borrow().as_ref().map(|w| w.window.clone());
         dialog.present(window.as_ref());
     }
